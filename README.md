@@ -12,7 +12,9 @@ It's a Progressive Web App: it can be installed on a phone or computer and works
 - FastAPI and Uvicorn: your first running app
 - GET requests: path and query parameters
 - POST, PUT, PATCH and DELETE
-- Book class and Pydantic models (in progress)
+- Book class and Pydantic models
+- Validating path and query parameters
+- Status codes and HTTPException
 
 ## Add a new station
 

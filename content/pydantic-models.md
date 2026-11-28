@@ -7,10 +7,6 @@
 - How `model_config` puts a ready-made example request in **/docs**
 :::
 
-::: tip I'm in the middle of this part
-This station grows as I go through Project 2. Right now it covers the `Book` class, `BaseModel` and `Field` validation. Status codes and errors get their own stations next.
-:::
-
 ## 1. Why change anything?
 
 Project 1 worked, but the last station showed the weak spot: `Body()` takes **any** JSON. A typo like `"tittle"`, a missing author, a rating of `"five"`: all accepted, and the bugs show up later in a different endpoint. Project 2 fixes this in two steps:
@@ -18,7 +14,7 @@ Project 1 worked, but the last station showed the weak spot: `Body()` takes **an
 1. Describe what a book **is**, using a Python **class**.
 2. Describe what a **request** must look like, using **Pydantic**, and let FastAPI reject anything that doesn't fit, before your code even runs.
 
-The books get richer too: an `id`, a `description` and a `rating`.
+The books get richer too: an `id`, a `description`, a `rating` and a `published_date`.
 
 ## 2. The Book class
 
@@ -36,22 +32,24 @@ class Book:
     author: str
     description: str
     rating: int
+    published_date: int
 
-    def __init__(self, id, title, author, description, rating):
+    def __init__(self, id, title, author, description, rating, published_date):
         self.id = id
         self.title = title
         self.author = author
         self.description = description
         self.rating = rating
+        self.published_date = published_date
 
 
 BOOKS = [
-    Book(1, 'Computer Science Pro', 'codingwithroby', 'A very nice book!', 5),
-    Book(2, 'Be Fast with FastAPI', 'codingwithroby', 'A great book!', 5),
-    Book(3, 'Master Endpoints', 'codingwithroby', 'A awesome book!', 5),
-    Book(4, 'HP1', 'Author 1', 'Book Description', 2),
-    Book(5, 'HP2', 'Author 2', 'Book Description', 3),
-    Book(6, 'HP3', 'Author 3', 'Book Description', 1)
+    Book(1, 'Computer Science Pro', 'codingwithroby', 'A very nice book!', 5, 2030),
+    Book(2, 'Be Fast with FastAPI', 'codingwithroby', 'A great book!', 5, 2030),
+    Book(3, 'Master Endpoints', 'codingwithroby', 'A awesome book!', 5, 2029),
+    Book(4, 'HP1', 'Author 1', 'Book Description', 2, 2028),
+    Book(5, 'HP2', 'Author 2', 'Book Description', 3, 2027),
+    Book(6, 'HP3', 'Author 3', 'Book Description', 1, 2026)
 ]
 
 
@@ -61,7 +59,7 @@ async def read_all_books():
 ```
 
 - The lines like **`id: int`** at the top are just labels for readers and editors. The real work is in `__init__`.
-- **`Book(1, 'Computer Science Pro', ...)`** calls `__init__` with those values, in order.
+- **`Book(1, 'Computer Science Pro', ..., 2030)`** calls `__init__` with those values, in order.
 - You read a value with a dot: `book.title`, not `book.get('title')` like before.
 - `GET /books` still returns nice JSON: FastAPI knows how to turn simple objects into JSON.
 
@@ -83,6 +81,7 @@ class BookRequest(BaseModel):
     author: str
     description: str
     rating: int
+    published_date: int
 ```
 
 Now use it as the type of the argument. FastAPI sees a `BaseModel` and knows it comes from the **body**, so you don't need `Body()` any more:
@@ -110,7 +109,7 @@ new_book = Book(**book_request.model_dump())
 Read it from the inside out:
 
 - **`book_request.model_dump()`** turns the Pydantic object into a plain dict: `{'id': 7, 'title': 'New', ...}`. (Older Pydantic v1 code calls this `.dict()`; you'll see both in tutorials. In Pydantic v2, use `model_dump()`.)
-- **`**`** unpacks the dict into **keyword arguments**, so the line means `Book(id=7, title='New', author=..., description=..., rating=...)`.
+- **`**`** unpacks the dict into **keyword arguments**, so the line means `Book(id=7, title='New', author=..., description=..., rating=..., published_date=...)`.
 - That calls `Book.__init__`, and we get a real `Book` object to store.
 
 ::: key Why two classes?
@@ -132,12 +131,14 @@ class BookRequest(BaseModel):
     author: str = Field(min_length=1)
     description: str = Field(min_length=1, max_length=100)
     rating: int = Field(gt=0, lt=6)
+    published_date: int = Field(gt=1999, lt=2031)
 ```
 
 | Rule | Means |
 |---|---|
 | `min_length=3` / `max_length=100` | the text must be at least 3 / at most 100 characters |
 | `gt=0` / `lt=6` | number **g**reater **t**han 0 and **l**ess **t**han 6, so 1 to 5 |
+| `gt=1999, lt=2031` | a year from 2000 to 2030 |
 | `ge` / `le` | greater-or-equal / less-or-equal |
 | `Optional[int] = Field(default=None)` | the field may be left out; it's then `None` |
 
@@ -222,8 +223,8 @@ class BookRequest(BaseModel):
 `model_config` doesn't change validation at all. The `Field` rules still decide what's accepted. If the example breaks a rule (say `'published_date': 2040`), `/docs` will still show it, and the request will still get a 422. Keep the example valid so whoever uses your API can press **Execute** and see it work.
 :::
 
-::: warn The example and the model must match
-The example has a `published_date`, so the model needs that field too (and `Book.__init__` needs a `published_date` argument, or `Book(**book_request.model_dump())` fails with *unexpected keyword argument*). If you add a field to the example but not to the model, Pydantic quietly ignores it when the request comes in.
+::: warn Adding a field means three places
+When `published_date` was added, it had to go into the `Book` class, its `__init__`, **and** `BookRequest`. Miss `__init__` and `Book(**book_request.model_dump())` fails with *unexpected keyword argument 'published_date'*. Put a field in the example but not in the model, and Pydantic quietly ignores it when the request comes in.
 :::
 
 ::: tip Older code

@@ -1,13 +1,15 @@
 // Service worker: caches the whole guide so it works offline.
-const CACHE = "fastapi-stations-937d27e75e";
+const CACHE = "fastapi-stations-a5db9705d8";
 const FILES = [
   "./",
   "app.js",
   "chapters/fastapi-uvicorn.html",
   "chapters/get-path-query.html",
+  "chapters/param-validation.html",
   "chapters/post-put-delete.html",
   "chapters/pydantic-models.html",
   "chapters/start-here.html",
+  "chapters/status-codes.html",
   "code.css",
   "demos.js",
   "fonts/figtree.woff2",

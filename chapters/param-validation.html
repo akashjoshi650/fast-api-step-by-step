@@ -1,0 +1,127 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>Why Project 2 finds books by <strong>id</strong> instead of by title</li>
+<li>How <code>Path(gt=0)</code> puts rules on a <strong>path parameter</strong></li>
+<li>How <code>Query(gt=0, lt=6)</code> puts rules on a <strong>query parameter</strong></li>
+<li>The new endpoints: books by <strong>rating</strong> and by <strong>published date</strong></li>
+<li>A route-order trap: <code>/books/publish</code> without the slash</li>
+</ul>
+</div>
+<p><code>Field</code> checks the <strong>body</strong>. But the path and the query string are user input too: someone can ask for <code>/books/-5</code> or <code>/books/?book_rating=500</code>. This station puts rules on those, using <code>Path()</code> and <code>Query()</code>.</p>
+<h2 id="param-validation--1-finding-a-book-by-id">1. Finding a book by id</h2>
+<p>In Project 1 we found books by title, which breaks as soon as two books share a title or someone mistypes a capital letter. Now every book has an <strong>id</strong>, so the path takes a number:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Path</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">book_id</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">book</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>book_id: int</code></strong>: FastAPI converts the text from the URL (<code>"3"</code>) into the number <code>3</code>. If it can't (<code>/books/abc</code>), it answers <strong>422</strong> and your function never runs.</li>
+<li><strong><code>= Path(gt=0)</code></strong>: an extra rule for this path parameter: it must be <strong>greater than 0</strong>. <code>/books/0</code> and <code>/books/-1</code> now get a 422 too.</li>
+<li><strong><code>book.id == book_id</code></strong>: comparing numbers, so no <code>.casefold()</code> needed.</li>
+</ul>
+<div class="box key">
+<p class="box-t">Path, Query, Field: same rules, different places</p>
+<p><code>Field(...)</code> is for fields <strong>in a Pydantic model</strong> (the body). <code>Path(...)</code> is for <strong>path parameters</strong>. <code>Query(...)</code> is for <strong>query parameters</strong>. They all take the same rules: <code>gt</code>, <code>ge</code>, <code>lt</code>, <code>le</code> for numbers, <code>min_length</code>, <code>max_length</code> for text.</p>
+</div>
+<h2 id="param-validation--2-filtering-by-rating-with-query">2. Filtering by rating with Query()</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book_by_rating</span><span class="p">(</span><span class="n">book_rating</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)):</span>
+    <span class="n">books_to_return</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">rating</span> <span class="o">==</span> <span class="n">book_rating</span><span class="p">:</span>
+            <span class="n">books_to_return</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">books_to_return</span>
+</code></pre></div>
+
+<p><code>GET /books/?book_rating=5</code> returns the three 5-star books. <code>book_rating=7</code> gets a 422 (<em>Input should be less than 6</em>), and leaving it out gets a 422 too (<em>Field required</em>), because a query parameter with no default is required.</p>
+<h2 id="param-validation--3-filtering-by-published-date">3. Filtering by published date</h2>
+<p>This was the assignment: return all books published in a given year.</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/publish/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_books_by_publish_date</span><span class="p">(</span><span class="n">published_date</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">1999</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">2031</span><span class="p">)):</span>
+    <span class="n">books_to_return</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">published_date</span> <span class="o">==</span> <span class="n">published_date</span><span class="p">:</span>
+            <span class="n">books_to_return</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">books_to_return</span>
+</code></pre></div>
+
+<p><code>GET /books/publish/?published_date=2030</code> → the two books from 2030. The <code>Query</code> rule matches the <code>Field</code> rule in <code>BookRequest</code> (2000 to 2030), so you can't search for a year no book is allowed to have.</p>
+<div class="box warn">
+<p class="box-t">Trap: /books/publish without the slash</p>
+<p>The route is <code>/books/publish/</code> <strong>with</strong> a trailing slash. Send <code>/books/publish?published_date=2030</code> (no slash) and it doesn't match that route. It matches <code>/books/{book_id}</code> instead, with <code>book_id = "publish"</code>, and you get a 422: <em>Input should be a valid integer</em>. The error looks like it's about the year, but it's about the <strong>path</strong>. Try it in the demo below (<strong>Forgot the /</strong>).</p>
+<p>Two ways out: always type the slash, or write the route as <code>/books/publish</code> (no slash) and put it <strong>above</strong> <code>/books/{book_id}</code>, so the fixed path is checked first, like the <code>/books/mybook</code> example in Project 1.</p>
+</div>
+<h2 id="param-validation--4-try-every-check">4. Try every check</h2>
+<div class="demo" data-demo="books2validate"></div>
+<p>Look at the difference between the two kinds of failure:</p>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>Who answers</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/books/0</code>, <code>/books/abc</code>, <code>?book_rating=7</code>, no rating</td>
+<td><strong>FastAPI</strong>, before your function runs</td>
+<td><strong>422</strong></td>
+</tr>
+<tr>
+<td><code>/books/99</code></td>
+<td><strong>your code</strong>: the loop finds nothing</td>
+<td><strong>404</strong> (see the next station)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="param-validation--5-the-imports-for-this-part">5. The imports for this part</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Path</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Body</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">status</span>
+</code></pre></div>
+
+<p><code>HTTPException</code> and <code>status</code> are the next station. <code>Body</code> isn't used any more in Project 2: a Pydantic model argument is read from the body automatically.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">What does <code>book_id: int = Path(gt=0)</code> reject?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Only ids that aren't in BOOKS</button>
+<button class="opt" type="button" data-i="1">Anything that isn't a whole number greater than 0, like <code>abc</code>, <code>0</code> or <code>-1</code></button>
+<button class="opt" type="button" data-i="2">Nothing; it just adds documentation</button>
+</div><p class="exp" hidden>The <code>int</code> type rejects text, and <code>gt=0</code> rejects 0 and negatives. Both give a 422 before your function runs.</p></div>
+<div class="q" data-correct="2"><p class="qt">Which one do you use to add rules to a query parameter?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>Field()</code></button>
+<button class="opt" type="button" data-i="1"><code>Path()</code></button>
+<button class="opt" type="button" data-i="2"><code>Query()</code></button>
+</div><p class="exp" hidden>Field = body (model fields), Path = path parameters, Query = query parameters.</p></div>
+<div class="q" data-correct="0"><p class="qt">You call <code>/books/publish?published_date=2030</code> (no slash) and get "Input should be a valid integer" for <code>book_id</code>. Why?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The path matched <code>/books/{book_id}</code> with <code>book_id = "publish"</code></button>
+<button class="opt" type="button" data-i="1">2030 is outside the allowed range</button>
+<button class="opt" type="button" data-i="2">Query parameters can't be numbers</button>
+</div><p class="exp" hidden>Without the trailing slash, <code>/books/publish</code> looks like <code>/books/&lt;something&gt;</code>, so the id route catches it.</p></div>
+<div class="q" data-correct="2"><p class="qt"><code>GET /books/99</code> finds no book. In this station's code (before HTTPException), what does the client get?</p><div class="opts">
+<button class="opt" type="button" data-i="0">404</button>
+<button class="opt" type="button" data-i="1">422</button>
+<button class="opt" type="button" data-i="2">200 with <code>null</code></button>
+</div><p class="exp" hidden>The function just ends without returning, so FastAPI sends <code>null</code> with 200. That's why the next station adds HTTPException.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Use <strong>ids</strong> to point at one item; they're unique and easy to compare.</li>
+<li><code>Path(gt=0)</code> = rules for a <strong>path</strong> parameter; <code>Query(gt=0, lt=6)</code> = rules for a <strong>query</strong> parameter; <code>Field</code> = rules for <strong>body</strong> fields.</li>
+<li>Wrong type or broken rule → <strong>422</strong> from FastAPI, before your code runs.</li>
+<li>A query parameter without a default value is <strong>required</strong>.</li>
+<li>Watch trailing slashes: <code>/books/publish</code> can be caught by <code>/books/{book_id}</code>.</li>
+</ul>
+</div>

@@ -352,17 +352,15 @@ window.Demos = {
 
   /* ---------- Pydantic: BookRequest validation ---------- */
   pydantic(el) {
-    const mk = (id, title, author, description, rating) => ({ id, title, author, description, rating });
-    let db;
-    const reset = () => { db = [mk(1, "Computer Science Pro", "codingwithroby", "A very nice book!", 5), mk(2, "Be Fast with FastAPI", "codingwithroby", "A great book!", 5), mk(3, "Master Endpoints", "codingwithroby", "A awesome book!", 5)]; };
-    reset();
+    let db = V2_START();
     const PRE = [
-      ["Good book", { title: "Learn Pydantic", author: "Akash", description: "Validation made easy", rating: 5 }],
-      ["Title too short", { title: "Hi", author: "Akash", description: "Short title", rating: 4 }],
-      ["Rating 9", { title: "Too Good", author: "Akash", description: "Out of range", rating: 9 }],
-      ['Rating "five"', { title: "Wordy", author: "Akash", description: "Rating as a word", rating: "five" }],
-      ['Rating "4" (text)', { title: "Text Number", author: "Akash", description: "Pydantic converts it", rating: "4" }],
-      ["Typo: tittle", { tittle: "Oops", author: "Akash", description: "Typo in a key", rating: 3 }],
+      ["Good book", { title: "Learn Pydantic", author: "Akash", description: "Validation made easy", rating: 5, published_date: 2026 }],
+      ["Title too short", { title: "Hi", author: "Akash", description: "Short title", rating: 4, published_date: 2026 }],
+      ["Rating 9", { title: "Too Good", author: "Akash", description: "Out of range", rating: 9, published_date: 2026 }],
+      ['Rating "five"', { title: "Wordy", author: "Akash", description: "Rating as a word", rating: "five", published_date: 2026 }],
+      ['Rating "4" (text)', { title: "Text Number", author: "Akash", description: "Pydantic converts it", rating: "4", published_date: 2026 }],
+      ["Published 1990", { title: "Old Book", author: "Akash", description: "Too old for our rules", rating: 3, published_date: 1990 }],
+      ["Typo: tittle", { tittle: "Oops", author: "Akash", description: "Typo in a key", rating: 3, published_date: 2026 }],
       ["Everything wrong", { title: "", description: "x".repeat(120), rating: 0 }],
     ];
     frame(el, "BookRequest checks every request",
@@ -374,7 +372,8 @@ window.Demos = {
   author: str = Field(min_length=1)
   description: str = Field(min_length=1,
                            max_length=100)
-  rating: int = Field(gt=0, lt=6)</pre></div>
+  rating: int = Field(gt=0, lt=6)
+  published_date: int = Field(gt=1999, lt=2031)</pre></div>
         <div class="pane"><h4>Books stored (with ids)</h4><div class="booklist" data-db></div></div>
       </div>
       <div class="row" style="margin-top:12px">${PRE.map((p, i) => `<button class="dbtn chipbtn" data-pre="${i}">${esc(p[0])}</button>`).join("")}</div>
@@ -383,63 +382,217 @@ window.Demos = {
       <div class="pane" style="margin-top:12px"><h4>Response</h4><div data-res><span class="empty">Nothing sent yet.</span></div></div>`);
     const ta = $(el, "[data-b]");
     ta.value = J(PRE[0][1]);
-    let whole = null; // Pydantic shows the whole body as "input" for a missing field
-    const strF = (v, name, min, max, errs) => {
-      if (v === undefined) return errs.push({ type: "missing", loc: ["body", name], msg: "Field required", input: whole });
-      if (typeof v !== "string") return errs.push({ type: "string_type", loc: ["body", name], msg: "Input should be a valid string", input: v });
-      if (v.length < min) errs.push({ type: "string_too_short", loc: ["body", name], msg: `String should have at least ${min} character${min > 1 ? "s" : ""}`, input: v, ctx: { min_length: min } });
-      if (max && v.length > max) errs.push({ type: "string_too_long", loc: ["body", name], msg: `String should have at most ${max} characters`, input: v, ctx: { max_length: max } });
-    };
-    const intF = (v, name, errs, optional) => {
-      if (v === undefined) { if (optional) return null; errs.push({ type: "missing", loc: ["body", name], msg: "Field required", input: whole }); return; }
-      if (v === null && optional) return null;
-      if (typeof v === "string" && /^\s*[+-]?\d+\s*$/.test(v)) return Number(v);
-      if (typeof v === "string") { errs.push({ type: "int_parsing", loc: ["body", name], msg: "Input should be a valid integer, unable to parse string as an integer", input: v }); return; }
-      if (typeof v === "number" && !Number.isInteger(v)) { errs.push({ type: "int_from_float", loc: ["body", name], msg: "Input should be a valid integer, got a number with a fractional part", input: v }); return; }
-      if (typeof v !== "number") { errs.push({ type: "int_type", loc: ["body", name], msg: "Input should be a valid integer", input: v }); return; }
-      return v;
-    };
     const paintDb = (newOne) => {
-      $(el, "[data-db]").innerHTML = db.map((b) => `<div class="bk ${b === newOne ? "flash" : ""}"><b>#${b.id} ${esc(b.title)}</b><small>${esc(b.author)} · rating ${b.rating}</small></div>`).join("");
+      $(el, "[data-db]").innerHTML = db.map((b) => `<div class="bk ${b === newOne ? "flash" : ""}"><b>#${b.id} ${esc(b.title)}</b><small>${esc(b.author)} · rating ${b.rating} · ${b.published_date}</small></div>`).join("");
       const list = $(el, "[data-db]"), f = list.querySelector(".flash");
       if (f) list.scrollTop = f.offsetTop - list.offsetTop - 6;
     };
     el.addEventListener("click", (e) => {
       const p = e.target.closest("[data-pre]");
       if (p) { ta.value = J(PRE[Number(p.dataset.pre)][1]); el.querySelectorAll("[data-pre]").forEach((x) => x.classList.toggle("pri", x === p)); }
-      if (e.target.closest("[data-reset]")) { reset(); paintDb(); $(el, "[data-res]").innerHTML = `<span class="empty">Back to 3 books.</span>`; }
+      if (e.target.closest("[data-reset]")) { db = V2_START(); paintDb(); $(el, "[data-res]").innerHTML = `<span class="empty">Back to the 6 starting books.</span>`; }
       if (!e.target.closest("[data-send]")) return;
-      let v, errs = [];
-      try { v = JSON.parse(ta.value); } catch { errs.push({ type: "json_invalid", loc: ["body", 0], msg: "JSON decode error", input: {} }); }
-      if (!errs.length && (v === null || typeof v !== "object" || Array.isArray(v))) errs.push({ type: "model_attributes_type", loc: ["body"], msg: "Input should be a valid dictionary or object to extract fields from", input: v });
-      let clean = null;
-      if (!errs.length) {
-        whole = v;
-        const id = intF(v.id, "id", errs, true);
-        strF(v.title, "title", 3, 0, errs);
-        strF(v.author, "author", 1, 0, errs);
-        strF(v.description, "description", 1, 100, errs);
-        const rating = intF(v.rating, "rating", errs);
-        if (rating !== undefined && rating !== null) {
-          if (rating <= 0) errs.push({ type: "greater_than", loc: ["body", "rating"], msg: "Input should be greater than 0", input: v.rating, ctx: { gt: 0 } });
-          else if (rating >= 6) errs.push({ type: "less_than", loc: ["body", "rating"], msg: "Input should be less than 6", input: v.rating, ctx: { lt: 6 } });
-        }
-        if (!errs.length) clean = { id, title: v.title, author: v.author, description: v.description, rating };
-      }
+      const { errs, clean, raw } = validateBookRequest(ta.value);
       if (errs.length) {
         $(el, "[data-res]").innerHTML = `<p style="margin:0 0 6px">${statusBadge(422)} <code>create_book()</code> never ran</p><pre class="json">${esc(J({ detail: errs }))}</pre>`;
         return;
       }
-      const ignored = Object.keys(v).filter((k) => !["id", "title", "author", "description", "rating"].includes(k));
+      const ignored = Object.keys(raw).filter((k) => !BOOK_FIELDS.includes(k));
       const book = { ...clean };
       book.id = db.length ? db[db.length - 1].id + 1 : 1;
       db.push(book);
       $(el, "[data-res]").innerHTML = `<p style="margin:0 0 6px">${statusBadge(200)} ran <code>create_book()</code></p>
         <pre class="json">null</pre>
-        <p class="empty" style="margin:8px 0 0">book_request.model_dump() gave <code>${esc(JSON.stringify(clean))}</code>${typeof v.rating === "string" ? ` (the text "${esc(v.rating)}" was converted to the number ${clean.rating})` : ""}. find_book_id() set <b>id = ${book.id}</b>${clean.id != null ? `, replacing the ${clean.id} you sent` : ""}. The function returns nothing, so the body is <code>null</code>.${ignored.length ? ` Extra keys (${esc(ignored.join(", "))}) were ignored.` : ""}</p>`;
+        <p class="empty" style="margin:8px 0 0">book_request.model_dump() gave <code>${esc(JSON.stringify(clean))}</code>${typeof raw.rating === "string" ? ` (the text "${esc(raw.rating)}" was converted to the number ${clean.rating})` : ""}. find_book_id() set <b>id = ${book.id}</b>${clean.id != null ? `, replacing the ${clean.id} you sent` : ""}. The function returns nothing, so the body is <code>null</code>.${ignored.length ? ` Extra keys (${esc(ignored.join(", "))}) were ignored.` : ""}</p>`;
       paintDb(book);
     });
     paintDb();
   },
+
+  /* ---------- Project 2 API: validation + status codes ---------- */
+  books2validate(el) {
+    apiV2(el, "Path() and Query() checks",
+      "Each preset is a GET request to the finished Project 2 API. Watch which ones FastAPI rejects with 422 before your function runs, and which ones your own code answers with 404.",
+      [
+        ["GET", "/books/3", "", "Book 3"],
+        ["GET", "/books/0", "", "Id 0"],
+        ["GET", "/books/abc", "", "Id abc"],
+        ["GET", "/books/99", "", "Id 99"],
+        ["GET", "/books/?book_rating=5", "", "Rating 5"],
+        ["GET", "/books/?book_rating=7", "", "Rating 7"],
+        ["GET", "/books/", "", "No rating"],
+        ["GET", "/books/publish/?published_date=2030", "", "Published 2030"],
+        ["GET", "/books/publish/?published_date=1990", "", "Published 1990"],
+        ["GET", "/books/publish?published_date=2030", "", "Forgot the /"],
+      ]);
+  },
+  books2api(el) {
+    const NEW = '{\n  "title": "A new book",\n  "author": "codingwithroby",\n  "description": "A new description of a book",\n  "rating": 5,\n  "published_date": 2029\n}';
+    const UPD = '{\n  "id": 7,\n  "title": "A new book",\n  "author": "codingwithroby",\n  "description": "Second edition",\n  "rating": 4,\n  "published_date": 2030\n}';
+    apiV2(el, "the finished Project 2 Books API",
+      "Create, read, update and delete, and watch the status code each one returns. Try updating or deleting a book that doesn't exist.",
+      [
+        ["GET", "/books", "", "Read all"],
+        ["POST", "/create-book", NEW, "Create"],
+        ["GET", "/books/7", "", "Read id 7"],
+        ["PUT", "/books/update_book", UPD, "Update id 7"],
+        ["DELETE", "/books/7", "", "Delete id 7"],
+        ["DELETE", "/books/7", "", "Delete it again"],
+        ["PUT", "/books/update_book", UPD.replace('"id": 7', '"id": 42'), "Update id 42"],
+        ["POST", "/create-book", NEW.replace('"rating": 5', '"rating": 0'), "Create, rating 0"],
+      ], true);
+  },
 };
+
+/* ---------- shared: BookRequest rules (Project 2) ---------- */
+const BOOK_FIELDS = ["id", "title", "author", "description", "rating", "published_date"];
+const V2_START = () => [
+  [1, "Computer Science Pro", "codingwithroby", "A very nice book!", 5, 2030],
+  [2, "Be Fast with FastAPI", "codingwithroby", "A great book!", 5, 2030],
+  [3, "Master Endpoints", "codingwithroby", "A awesome book!", 5, 2029],
+  [4, "HP1", "Author 1", "Book Description", 2, 2028],
+  [5, "HP2", "Author 2", "Book Description", 3, 2027],
+  [6, "HP3", "Author 3", "Book Description", 1, 2026],
+].map(([id, title, author, description, rating, published_date]) => ({ id, title, author, description, rating, published_date }));
+
+/* Pydantic-style integer check. raw is the value as sent; loc is e.g. ["body","rating"] or ["path","book_id"]. */
+function checkInt(raw, loc, errs, rules = {}, missingInput = null) {
+  if (raw === undefined) { if (rules.optional) return null; errs.push({ type: "missing", loc, msg: "Field required", input: missingInput }); return; }
+  if (raw === null && rules.optional) return null;
+  let n;
+  if (typeof raw === "string") {
+    if (!/^\s*[+-]?\d+\s*$/.test(raw)) { errs.push({ type: "int_parsing", loc, msg: "Input should be a valid integer, unable to parse string as an integer", input: raw }); return; }
+    n = Number(raw);
+  } else if (typeof raw === "number") {
+    if (!Number.isInteger(raw)) { errs.push({ type: "int_from_float", loc, msg: "Input should be a valid integer, got a number with a fractional part", input: raw }); return; }
+    n = raw;
+  } else { errs.push({ type: "int_type", loc, msg: "Input should be a valid integer", input: raw }); return; }
+  if (rules.gt !== undefined && !(n > rules.gt)) { errs.push({ type: "greater_than", loc, msg: `Input should be greater than ${rules.gt}`, input: raw, ctx: { gt: rules.gt } }); return; }
+  if (rules.lt !== undefined && !(n < rules.lt)) { errs.push({ type: "less_than", loc, msg: `Input should be less than ${rules.lt}`, input: raw, ctx: { lt: rules.lt } }); return; }
+  return n;
+}
+function checkStr(v, loc, errs, min, max, whole) {
+  if (v === undefined) return errs.push({ type: "missing", loc, msg: "Field required", input: whole });
+  if (typeof v !== "string") return errs.push({ type: "string_type", loc, msg: "Input should be a valid string", input: v });
+  if (v.length < min) errs.push({ type: "string_too_short", loc, msg: `String should have at least ${min} character${min > 1 ? "s" : ""}`, input: v, ctx: { min_length: min } });
+  if (max && v.length > max) errs.push({ type: "string_too_long", loc, msg: `String should have at most ${max} characters`, input: v, ctx: { max_length: max } });
+}
+function validateBookRequest(text) {
+  const errs = [];
+  let v;
+  if (!String(text || "").trim()) return { errs: [{ type: "missing", loc: ["body"], msg: "Field required", input: null }] };
+  try { v = JSON.parse(text); } catch { return { errs: [{ type: "json_invalid", loc: ["body", 0], msg: "JSON decode error", input: {} }] }; }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return { errs: [{ type: "model_attributes_type", loc: ["body"], msg: "Input should be a valid dictionary or object to extract fields from", input: v }] };
+  const id = checkInt(v.id, ["body", "id"], errs, { optional: true });
+  checkStr(v.title, ["body", "title"], errs, 3, 0, v);
+  checkStr(v.author, ["body", "author"], errs, 1, 0, v);
+  checkStr(v.description, ["body", "description"], errs, 1, 100, v);
+  const rating = checkInt(v.rating, ["body", "rating"], errs, { gt: 0, lt: 6 }, v);
+  const published_date = checkInt(v.published_date, ["body", "published_date"], errs, { gt: 1999, lt: 2031 }, v);
+  if (errs.length) return { errs, raw: v };
+  return { errs, raw: v, clean: { id, title: v.title, author: v.author, description: v.description, rating, published_date } };
+}
+
+/* The finished books2.py, route by route, in the same order as the file. */
+class HTTPException { constructor(code, detail) { this.code = code; this.detail = detail; } }
+const V2_ROUTES = [
+  { m: "GET", p: "/books", fn: "read_all_books", st: 200, run: (db) => db },
+  { m: "GET", p: "/books/{book_id}", fn: "read_book", st: 200, path: { book_id: { gt: 0 } }, run: (db, a) => {
+      const b = db.find((x) => x.id === a.book_id); if (b) return b; throw new HTTPException(404, "Item not found"); } },
+  { m: "GET", p: "/books/", fn: "read_book_by_rating", st: 200, query: { book_rating: { gt: 0, lt: 6 } }, run: (db, a) => db.filter((b) => b.rating === a.book_rating) },
+  { m: "GET", p: "/books/publish/", fn: "read_books_by_publish_date", st: 200, query: { published_date: { gt: 1999, lt: 2031 } }, run: (db, a) => db.filter((b) => b.published_date === a.published_date) },
+  { m: "POST", p: "/create-book", fn: "create_book", st: 201, body: true, run: (db, a) => {
+      const b = { ...a.body }; b.id = db.length ? db[db.length - 1].id + 1 : 1; db.push(b); a.created = b; return null; } },
+  { m: "PUT", p: "/books/update_book", fn: "update_book", st: 204, body: true, run: (db, a) => {
+      let changed = false;
+      for (let i = 0; i < db.length; i++) if (db[i].id === a.body.id) { db[i] = { ...a.body }; a.created = db[i]; changed = true; }
+      if (!changed) throw new HTTPException(404, "Item not found"); return null; } },
+  { m: "DELETE", p: "/books/{book_id}", fn: "delete_book", st: 204, path: { book_id: { gt: 0 } }, run: (db, a) => {
+      const i = db.findIndex((b) => b.id === a.book_id); if (i < 0) throw new HTTPException(404, "Item not found"); db.splice(i, 1); return null; } },
+];
+STATUS[201] = "Created"; STATUS[204] = "No Content";
+
+function handle2(db, method, url, bodyText) {
+  const { segs, query, sent } = parseUrl(url);
+  let pathHit = false;
+  for (const r of V2_ROUTES) {
+    const pargs = matchPath(r.p, segs);
+    if (!pargs) continue;
+    pathHit = true;
+    if (r.m !== method) continue;
+    const errs = [], args = {};
+    for (const [k, rules] of Object.entries(r.path || {})) { const n = checkInt(pargs[k], ["path", k], errs, rules); if (n !== undefined) args[k] = n; }
+    for (const [k, rules] of Object.entries(r.query || {})) { const n = checkInt(query.has(k) ? query.get(k) : undefined, ["query", k], errs, rules); if (n !== undefined) args[k] = n; }
+    if (r.body) { const v = validateBookRequest(bodyText); errs.push(...v.errs); args.body = v.clean; }
+    if (errs.length) return { code: 422, body: { detail: errs }, fn: r.fn, sent, stopped: true };
+    try {
+      const out = r.run(db, args);
+      return { code: r.st, body: r.st === 204 ? undefined : out, fn: r.fn, sent, touched: args.created };
+    } catch (e) {
+      if (e instanceof HTTPException) return { code: e.code, body: { detail: e.detail }, fn: r.fn, sent, raised: true };
+      throw e;
+    }
+  }
+  return pathHit ? { code: 405, body: { detail: "Method Not Allowed" }, sent } : { code: 404, body: { detail: "Not Found" }, sent };
+}
+
+function apiV2(el, title, sub, PRE, editable) {
+  let db = V2_START();
+  frame(el, title, sub, `
+    <div class="row">${PRE.map((p, i) => `<button class="dbtn chipbtn" data-pre="${i}"><b class="mth m-${p[0]}">${p[0]}</b> ${esc(p[3])}</button>`).join("")}</div>
+    <div class="reqbar">
+      ${editable ? `<select data-m aria-label="HTTP method">${["GET", "POST", "PUT", "DELETE"].map((m) => `<option>${m}</option>`).join("")}</select>` : `<b class="mth m-GET">GET</b>`}
+      <input data-u value="${esc(PRE[0][1])}" aria-label="URL path">
+      <button class="dbtn pri" data-send>Send</button>
+    </div>
+    ${editable ? `<div data-bodywrap hidden><textarea class="bodyta" data-b spellcheck="false" aria-label="Request body (JSON)"></textarea></div>` : ""}
+    <div class="panes" style="margin-top:12px">
+      <div class="pane"><h4>Response</h4><div data-res><span class="empty">Nothing sent yet.</span></div></div>
+      ${editable ? `<div class="pane"><h4>BOOKS in memory <button class="minibtn" data-reload>Restart server</button></h4><div class="booklist" data-db></div></div>` : ""}
+    </div>
+    <div class="term" data-term style="height:110px;margin-top:12px"></div>`);
+  const term = makeTerm($(el, "[data-term]"));
+  const mSel = $(el, "[data-m]"), uIn = $(el, "[data-u]"), bTa = $(el, "[data-b]");
+  const method = () => (mSel ? mSel.value : "GET");
+  const showBody = () => { if (editable) $(el, "[data-bodywrap]").hidden = !["POST", "PUT"].includes(method()); };
+  const paintDb = (touched) => {
+    if (!editable) return;
+    const list = $(el, "[data-db]");
+    list.innerHTML = db.length ? db.map((b) => `<div class="bk ${b === touched ? "flash" : ""}"><b>#${b.id} ${esc(b.title)}</b><small>${esc(b.author)} · rating ${b.rating} · ${b.published_date}</small></div>`).join("") : `<span class="empty">Empty list.</span>`;
+    const f = list.querySelector(".flash");
+    if (f) list.scrollTop = f.offsetTop - list.offsetTop - 6;
+  };
+  mSel?.addEventListener("change", showBody);
+  el.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-pre]");
+    if (p) {
+      const [m, u, b] = PRE[Number(p.dataset.pre)];
+      if (mSel) mSel.value = m;
+      uIn.value = u; if (bTa) bTa.value = b; showBody();
+      el.querySelectorAll("[data-pre]").forEach((x) => x.classList.toggle("pri", x === p));
+    }
+    if (e.target.closest("[data-reload]")) {
+      db = V2_START();
+      term.out("WARNING:  WatchFiles detected changes in 'books2.py'. Reloading...", "dim");
+      paintDb();
+    }
+    if (e.target.closest("[data-send]")) {
+      const res = handle2(db, method(), uIn.value, bTa ? bTa.value : "");
+      term.out(logLine(method(), res.sent, res.code), res.code >= 400 ? "bad" : "ok");
+      const notes = {
+        200: "", 201: "201 Created: the book was added. The function returns nothing, so the body is null.",
+        204: "204 No Content: it worked, and by definition there's no body at all.",
+        404: res.raised ? "Your own code ran, didn't find the book, and raised HTTPException(404)." : "No route has this path.",
+        405: "The path exists, but not for this method.",
+        422: res.fn ? `FastAPI's checks failed, so ${res.fn}() never ran.` : "",
+      };
+      const bodyHtml = res.code === 204 ? `<pre class="json">(empty: no body)</pre>` : `<pre class="json">${esc(J(res.body))}</pre>`;
+      $(el, "[data-res]").innerHTML = `<p style="margin:0 0 6px">${statusBadge(res.code)}${res.fn ? ` ${res.stopped ? "stopped before" : "ran"} <code>${esc(res.fn)}()</code>` : ""}</p>${bodyHtml}${notes[res.code] ? `<p class="empty" style="margin:8px 0 0">${esc(notes[res.code])}</p>` : ""}`;
+      paintDb(res.touched);
+    }
+  });
+  term.out("INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)", "ok");
+  if (bTa) bTa.value = PRE[0][2];
+  showBody(); paintDb();
+}
 }

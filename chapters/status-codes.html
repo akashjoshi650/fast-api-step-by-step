@@ -1,0 +1,230 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What HTTP <strong>status codes</strong> are, and the five families (1xx to 5xx)</li>
+<li>How to set one per endpoint with <code>status_code=status.HTTP_201_CREATED</code></li>
+<li>Why <strong>201</strong> for create and <strong>204</strong> for update and delete</li>
+<li>How <code>raise HTTPException(status_code=404, ...)</code> stops a function and sends an error</li>
+<li>How the finished <code>update_book</code> and <code>delete_book</code> work, with the <code>book_changed</code> flag</li>
+</ul>
+</div>
+<p>This is the last station of Project 2. So far, every successful request got <strong>200 OK</strong>, even when nothing was found. Now each endpoint tells the client exactly what happened.</p>
+<h2 id="status-codes--1-what-a-status-code-is">1. What a status code is</h2>
+<p>Every response starts with a three-digit number that says how the request went, before the client even reads the body. The first digit gives the family:</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Meaning</th>
+<th>Ones you'll use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1xx</strong></td>
+<td>Information: "keep going"</td>
+<td>rarely seen</td>
+</tr>
+<tr>
+<td><strong>2xx</strong></td>
+<td><strong>Success</strong></td>
+<td><strong>200</strong> OK · <strong>201</strong> Created · <strong>204</strong> No Content</td>
+</tr>
+<tr>
+<td><strong>3xx</strong></td>
+<td>Redirect: "look somewhere else"</td>
+<td>307 Temporary Redirect</td>
+</tr>
+<tr>
+<td><strong>4xx</strong></td>
+<td><strong>The client made a mistake</strong></td>
+<td>400 Bad Request · 401 Unauthorized · <strong>404</strong> Not Found · <strong>422</strong> Unprocessable Entity</td>
+</tr>
+<tr>
+<td><strong>5xx</strong></td>
+<td><strong>The server broke</strong></td>
+<td><strong>500</strong> Internal Server Error</td>
+</tr>
+</tbody>
+</table>
+<div class="box analogy">
+<p class="box-t">Think of it like an India Post tracking status</p>
+<p>"Delivered" (2xx), "Redirected to another post office" (3xx), "Address incomplete, returned to sender" (4xx: the sender's fault), "Delayed due to a problem at the sorting centre" (5xx: the post office's fault). You know what happened without opening the parcel.</p>
+</div>
+<h2 id="status-codes--2-setting-the-success-code">2. Setting the success code</h2>
+<p>Import the named constants from Starlette (the library FastAPI is built on) and pass one to the decorator:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">status</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all_books</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">BOOKS</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/create-book"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_book</span><span class="p">(</span><span class="n">book_request</span><span class="p">:</span> <span class="n">BookRequest</span><span class="p">):</span>
+    <span class="n">new_book</span> <span class="o">=</span> <span class="n">Book</span><span class="p">(</span><span class="o">**</span><span class="n">book_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+    <span class="n">BOOKS</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">find_book_id</span><span class="p">(</span><span class="n">new_book</span><span class="p">))</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>status_code=...</code></strong> is the code sent when the function finishes normally.</li>
+<li><strong><code>status.HTTP_201_CREATED</code></strong> is just the number <code>201</code> with a readable name. <code>status_code=201</code> works too, but the name says what it means.</li>
+<li><strong>200</strong> is the default for GET, so writing it is optional; the course writes it on every endpoint to be clear.</li>
+<li><strong>201 Created</strong> is the standard answer to "I made a new thing".</li>
+</ul>
+<h2 id="status-codes--3-204-no-content-for-update-and-delete">3. 204 No Content for update and delete</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/books/update_book"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_book</span><span class="p">(</span><span class="n">book</span><span class="p">:</span> <span class="n">BookRequest</span><span class="p">):</span>
+    <span class="o">...</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="o">...</span>
+</code></pre></div>
+
+<p><strong>204</strong> means <em>it worked, and there's nothing to send back</em>. A 204 response has <strong>no body at all</strong>, so these functions don't return anything.</p>
+<p>Notice the DELETE path is now <code>/books/{book_id}</code>, the <strong>same path</strong> as <code>read_book</code>. That's fine: FastAPI matches the method too, so <code>GET /books/3</code> reads book 3 and <code>DELETE /books/3</code> deletes it. That's the REST style: same URL for the thing, different method for the action.</p>
+<h2 id="status-codes--4-httpexception-sending-an-error-on-purpose">4. HTTPException: sending an error on purpose</h2>
+<p>When a book isn't found, the function should say so with a <strong>404</strong>, not a 200 with <code>null</code>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">book_id</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">book</span>
+    <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Item not found'</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li>If the loop finds the book, <code>return book</code> ends the function with <strong>200</strong>.</li>
+<li>If the loop ends without finding it, we reach <strong><code>raise HTTPException(...)</code></strong>.</li>
+<li><strong><code>raise</code></strong> (not <code>return</code>) throws the exception. The function stops right there, and FastAPI turns the exception into a response: status <strong>404</strong>, body <code>{"detail": "Item not found"}</code>.</li>
+<li>The <code>status_code</code> in the decorator is only for success. An <code>HTTPException</code> overrides it.</li>
+</ul>
+<h2 id="status-codes--5-update-book-the-book-changed-flag">5. update_book: the book_changed flag</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/books/update_book"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_book</span><span class="p">(</span><span class="n">book</span><span class="p">:</span> <span class="n">BookRequest</span><span class="p">):</span>
+    <span class="n">book_changed</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="n">BOOKS</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">book</span><span class="o">.</span><span class="n">id</span><span class="p">:</span>
+            <span class="n">BOOKS</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">book</span>
+            <span class="n">book_changed</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">book_changed</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Item not found'</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>book_changed = False</code></strong> before the loop: "I haven't found it yet".</li>
+<li>Inside, when the id matches, the book is replaced and the flag becomes <code>True</code>.</li>
+<li>After the loop, <strong><code>if not book_changed</code></strong> means the id was never found, so raise a 404. Otherwise the function ends and the client gets <strong>204</strong>.</li>
+<li>The request must include the <strong><code>id</code></strong> this time: it's how we know which book to replace. Without it, <code>book.id</code> is <code>None</code>, nothing matches, and you get a 404.</li>
+</ul>
+<div class="box tip">
+<p class="box-t">Small thing to notice</p>
+<p><code>BOOKS[i] = book</code> stores the <strong><code>BookRequest</code></strong> object itself, not a <code>Book</code>. It works because both have the same attributes (<code>id</code>, <code>title</code>, ...), so <code>GET</code> still shows it correctly. To keep the list tidy you could store <code>Book(**book.model_dump())</code> instead.</p>
+</div>
+<h2 id="status-codes--6-delete-book">6. delete_book</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="n">book_changed</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="n">BOOKS</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">book_id</span><span class="p">:</span>
+            <span class="n">BOOKS</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+            <span class="n">book_changed</span> <span class="o">=</span> <span class="kc">True</span>
+            <span class="k">break</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">book_changed</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Item not found'</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Same pattern: find, remove, <code>break</code> (the list just got shorter, as in Project 1), and 404 if nothing was removed. Delete the same id twice and the second call gets a <strong>404</strong>.</p>
+<h2 id="status-codes--7-the-whole-project-2-api">7. The whole Project 2 API</h2>
+<p>This is my finished <code>books2.py</code> running in your browser. Create a book (it gets id 7), read it, update it, delete it, then delete it again.</p>
+<div class="demo" data-demo="books2api"></div>
+<h2 id="status-codes--8-which-code-comes-from-where">8. Which code comes from where</h2>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Status</th>
+<th>Who sends it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Found / listed</td>
+<td>200</td>
+<td>your function, via <code>status_code=</code></td>
+</tr>
+<tr>
+<td>Created</td>
+<td>201</td>
+<td>your function, via <code>status_code=</code></td>
+</tr>
+<tr>
+<td>Updated / deleted</td>
+<td>204</td>
+<td>your function, via <code>status_code=</code></td>
+</tr>
+<tr>
+<td>Id not in the list</td>
+<td>404</td>
+<td>your code: <code>raise HTTPException</code></td>
+</tr>
+<tr>
+<td>Path that doesn't exist at all</td>
+<td>404</td>
+<td>FastAPI: <code>{"detail": "Not Found"}</code></td>
+</tr>
+<tr>
+<td>Bad type or broken <code>Field</code>/<code>Path</code>/<code>Query</code> rule</td>
+<td>422</td>
+<td>FastAPI, before your function runs</td>
+</tr>
+<tr>
+<td>Your code crashes</td>
+<td>500</td>
+<td>the server</td>
+</tr>
+</tbody>
+</table>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Which status code fits "I created a new book"?</p><div class="opts">
+<button class="opt" type="button" data-i="0">200</button>
+<button class="opt" type="button" data-i="1">201</button>
+<button class="opt" type="button" data-i="2">204</button>
+</div><p class="exp" hidden>201 Created. 200 is a general OK; 204 means success with no body.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why do <code>update_book</code> and <code>delete_book</code> return nothing?</p><div class="opts">
+<button class="opt" type="button" data-i="0">They forgot a return statement</button>
+<button class="opt" type="button" data-i="1">They use 204 No Content, which never has a body</button>
+<button class="opt" type="button" data-i="2">FastAPI can't return lists from PUT</button>
+</div><p class="exp" hidden>204 means "done, nothing to show".</p></div>
+<div class="q" data-correct="0"><p class="qt">What happens at <code>raise HTTPException(status_code=404, detail='Item not found')</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The function stops, and the client gets 404 with <code>{"detail": "Item not found"}</code></button>
+<button class="opt" type="button" data-i="1">The error is printed but the client still gets 200</button>
+<button class="opt" type="button" data-i="2">The server crashes with 500</button>
+</div><p class="exp" hidden>HTTPException is FastAPI's way to send an error response on purpose.</p></div>
+<div class="q" data-correct="1"><p class="qt">A 4xx code means…</p><div class="opts">
+<button class="opt" type="button" data-i="0">The server has a bug</button>
+<button class="opt" type="button" data-i="1">The client sent something wrong or asked for something that isn't there</button>
+<button class="opt" type="button" data-i="2">The request was successful</button>
+</div><p class="exp" hidden>4xx = client side (bad data, missing item, not logged in). 5xx = server side.</p></div>
+<div class="q" data-correct="1"><p class="qt">What's <code>book_changed</code> for in <code>update_book</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It counts how many books there are</button>
+<button class="opt" type="button" data-i="1">It remembers whether a matching book was found, so we can raise 404 if not</button>
+<button class="opt" type="button" data-i="2">It tells FastAPI to send 204</button>
+</div><p class="exp" hidden>After the loop, <code>if not book_changed</code> → nothing matched → 404.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Status code families: <strong>2xx</strong> success, <strong>4xx</strong> client's mistake, <strong>5xx</strong> server's fault.</li>
+<li>Set the success code with <code>status_code=status.HTTP_201_CREATED</code> (or 200, 204) in the decorator.</li>
+<li><strong>200</strong> read · <strong>201</strong> created · <strong>204</strong> updated or deleted, with no body.</li>
+<li><code>raise HTTPException(status_code=404, detail='Item not found')</code> stops the function and sends an error.</li>
+<li>The <strong>flag pattern</strong>: start <code>False</code>, set <code>True</code> when found, raise 404 if still <code>False</code> after the loop.</li>
+</ul>
+</div>

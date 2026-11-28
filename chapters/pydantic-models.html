@@ -9,17 +9,13 @@
 <li>How <code>model_config</code> puts a ready-made example request in <strong>/docs</strong></li>
 </ul>
 </div>
-<div class="box tip">
-<p class="box-t">I&#x27;m in the middle of this part</p>
-<p>This station grows as I go through Project 2. Right now it covers the <code>Book</code> class, <code>BaseModel</code> and <code>Field</code> validation. Status codes and errors get their own stations next.</p>
-</div>
 <h2 id="pydantic-models--1-why-change-anything">1. Why change anything?</h2>
 <p>Project 1 worked, but the last station showed the weak spot: <code>Body()</code> takes <strong>any</strong> JSON. A typo like <code>"tittle"</code>, a missing author, a rating of <code>"five"</code>: all accepted, and the bugs show up later in a different endpoint. Project 2 fixes this in two steps:</p>
 <ol>
 <li>Describe what a book <strong>is</strong>, using a Python <strong>class</strong>.</li>
 <li>Describe what a <strong>request</strong> must look like, using <strong>Pydantic</strong>, and let FastAPI reject anything that doesn't fit, before your code even runs.</li>
 </ol>
-<p>The books get richer too: an <code>id</code>, a <code>description</code> and a <code>rating</code>.</p>
+<p>The books get richer too: an <code>id</code>, a <code>description</code>, a <code>rating</code> and a <code>published_date</code>.</p>
 <h2 id="pydantic-models--2-the-book-class">2. The Book class</h2>
 <p>A <strong>class</strong> is a blueprint; an <strong>object</strong> is one thing built from it. <code>__init__</code> runs when you build an object and stores the values on it with <code>self.</code>:</p>
 <div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
@@ -33,22 +29,24 @@
     <span class="n">author</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">published_date</span><span class="p">:</span> <span class="nb">int</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="nb">id</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">author</span><span class="p">,</span> <span class="n">description</span><span class="p">,</span> <span class="n">rating</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="nb">id</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">author</span><span class="p">,</span> <span class="n">description</span><span class="p">,</span> <span class="n">rating</span><span class="p">,</span> <span class="n">published_date</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="nb">id</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">title</span> <span class="o">=</span> <span class="n">title</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">author</span> <span class="o">=</span> <span class="n">author</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">description</span> <span class="o">=</span> <span class="n">description</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">rating</span> <span class="o">=</span> <span class="n">rating</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">published_date</span> <span class="o">=</span> <span class="n">published_date</span>
 
 
 <span class="n">BOOKS</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="n">Book</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'Computer Science Pro'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A very nice book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span>
-    <span class="n">Book</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'Be Fast with FastAPI'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A great book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span>
-    <span class="n">Book</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s1">'Master Endpoints'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A awesome book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span>
-    <span class="n">Book</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s1">'HP1'</span><span class="p">,</span> <span class="s1">'Author 1'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span>
-    <span class="n">Book</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'HP2'</span><span class="p">,</span> <span class="s1">'Author 2'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span>
-    <span class="n">Book</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'HP3'</span><span class="p">,</span> <span class="s1">'Author 3'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'Computer Science Pro'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A very nice book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2030</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'Be Fast with FastAPI'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A great book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2030</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s1">'Master Endpoints'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A awesome book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2029</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s1">'HP1'</span><span class="p">,</span> <span class="s1">'Author 1'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2028</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'HP2'</span><span class="p">,</span> <span class="s1">'Author 2'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">2027</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'HP3'</span><span class="p">,</span> <span class="s1">'Author 3'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2026</span><span class="p">)</span>
 <span class="p">]</span>
 
 
@@ -59,7 +57,7 @@
 
 <ul>
 <li>The lines like <strong><code>id: int</code></strong> at the top are just labels for readers and editors. The real work is in <code>__init__</code>.</li>
-<li><strong><code>Book(1, 'Computer Science Pro', ...)</code></strong> calls <code>__init__</code> with those values, in order.</li>
+<li><strong><code>Book(1, 'Computer Science Pro', ..., 2030)</code></strong> calls <code>__init__</code> with those values, in order.</li>
 <li>You read a value with a dot: <code>book.title</code>, not <code>book.get('title')</code> like before.</li>
 <li><code>GET /books</code> still returns nice JSON: FastAPI knows how to turn simple objects into JSON.</li>
 </ul>
@@ -78,6 +76,7 @@
     <span class="n">author</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">published_date</span><span class="p">:</span> <span class="nb">int</span>
 </code></pre></div>
 
 <p>Now use it as the type of the argument. FastAPI sees a <code>BaseModel</code> and knows it comes from the <strong>body</strong>, so you don't need <code>Body()</code> any more:</p>
@@ -101,7 +100,7 @@
 <p>Read it from the inside out:</p>
 <ul>
 <li><strong><code>book_request.model_dump()</code></strong> turns the Pydantic object into a plain dict: <code>{'id': 7, 'title': 'New', ...}</code>. (Older Pydantic v1 code calls this <code>.dict()</code>; you'll see both in tutorials. In Pydantic v2, use <code>model_dump()</code>.)</li>
-<li><strong><code>**</code></strong> unpacks the dict into <strong>keyword arguments</strong>, so the line means <code>Book(id=7, title='New', author=..., description=..., rating=...)</code>.</li>
+<li><strong><code>**</code></strong> unpacks the dict into <strong>keyword arguments</strong>, so the line means <code>Book(id=7, title='New', author=..., description=..., rating=..., published_date=...)</code>.</li>
 <li>That calls <code>Book.__init__</code>, and we get a real <code>Book</code> object to store.</li>
 </ul>
 <div class="box key">
@@ -120,6 +119,7 @@
     <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
     <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
     <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+    <span class="n">published_date</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">1999</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">2031</span><span class="p">)</span>
 </code></pre></div>
 
 <table>
@@ -137,6 +137,10 @@
 <tr>
 <td><code>gt=0</code> / <code>lt=6</code></td>
 <td>number <strong>g</strong>reater <strong>t</strong>han 0 and <strong>l</strong>ess <strong>t</strong>han 6, so 1 to 5</td>
+</tr>
+<tr>
+<td><code>gt=1999, lt=2031</code></td>
+<td>a year from 2000 to 2030</td>
 </tr>
 <tr>
 <td><code>ge</code> / <code>le</code></td>
@@ -219,8 +223,8 @@
 <p><code>model_config</code> doesn't change validation at all. The <code>Field</code> rules still decide what's accepted. If the example breaks a rule (say <code>'published_date': 2040</code>), <code>/docs</code> will still show it, and the request will still get a 422. Keep the example valid so whoever uses your API can press <strong>Execute</strong> and see it work.</p>
 </div>
 <div class="box warn">
-<p class="box-t">The example and the model must match</p>
-<p>The example has a <code>published_date</code>, so the model needs that field too (and <code>Book.__init__</code> needs a <code>published_date</code> argument, or <code>Book(**book_request.model_dump())</code> fails with <em>unexpected keyword argument</em>). If you add a field to the example but not to the model, Pydantic quietly ignores it when the request comes in.</p>
+<p class="box-t">Adding a field means three places</p>
+<p>When <code>published_date</code> was added, it had to go into the <code>Book</code> class, its <code>__init__</code>, <strong>and</strong> <code>BookRequest</code>. Miss <code>__init__</code> and <code>Book(**book_request.model_dump())</code> fails with <em>unexpected keyword argument 'published_date'</em>. Put a field in the example but not in the model, and Pydantic quietly ignores it when the request comes in.</p>
 </div>
 <div class="box tip">
 <p class="box-t">Older code</p>
