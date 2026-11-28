@@ -1,0 +1,123 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>How to receive data in the <strong>request body</strong> with <code>Body()</code></li>
+<li><strong>POST</strong> to create a book, <strong>PUT</strong> to update one, <strong>DELETE</strong> to remove one</li>
+<li>What <code>Annotated[dict, Body()]</code> means</li>
+<li>The difference between <strong>PUT</strong> and <strong>PATCH</strong></li>
+<li>Why <code>Body()</code> with a plain dict is risky (and why Project 2 brings in Pydantic)</li>
+</ul>
+</div>
+<p>GET requests only <em>read</em>. To change data, the client has to <strong>send</strong> data: a new book, or the new version of one. That data travels in the <strong>request body</strong>.</p>
+<h2 id="post-put-delete--1-the-request-body">1. The request body</h2>
+<p>A <strong>GET</strong> request is just a method and a URL. A <strong>POST</strong> or <strong>PUT</strong> request also carries a <strong>body</strong>: a chunk of JSON, like this:</p>
+<div class="hl"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Title Seven"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"author"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Author Two"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"math"</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<div class="box analogy">
+<p class="box-t">Think of it like a courier parcel</p>
+<p>The URL is the <strong>address on the parcel</strong>: where it's going. The body is <strong>what's inside the parcel</strong>. A GET request is just knocking on the door to ask something, so it has no parcel. A POST request hands over a parcel to be stored.</p>
+</div>
+<p>To tell FastAPI "this argument comes from the body", import <strong><code>Body</code></strong>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span>
+</code></pre></div>
+
+<h2 id="post-put-delete--2-post-create-a-book">2. POST: create a book</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/books/create_book"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_book</span><span class="p">(</span><span class="n">new_book</span><span class="o">=</span><span class="n">Body</span><span class="p">()):</span>
+    <span class="n">BOOKS</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">new_book</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>@app.post(...)</code></strong>: this function answers POST requests.</li>
+<li><strong><code>new_book=Body()</code></strong>: read the JSON body and give it to me as <code>new_book</code> (a Python dict).</li>
+<li><strong><code>BOOKS.append(new_book)</code></strong>: add it to the list.</li>
+</ul>
+<p>In my practice file I wrote the newer, recommended style, and returned the list so I can see the result straight away in <code>/docs</code>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/books/create_book"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_book</span><span class="p">(</span><span class="n">new_book</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Body</span><span class="p">()]):</span>
+    <span class="n">BOOKS</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">new_book</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">BOOKS</span>
+</code></pre></div>
+
+<p><strong><code>Annotated[dict, Body()]</code></strong> reads as: <em>the type is <code>dict</code>, and the extra info for FastAPI is "take it from the Body"</em>. It means the same as <code>new_book=Body()</code>, but the type is written where type hints normally go, so your editor understands it too. FastAPI's docs now recommend the <code>Annotated</code> style.</p>
+<p>You can't send a POST from the browser's address bar. Open <strong>/docs</strong>, expand <strong>POST /books/create_book</strong>, press <strong>Try it out</strong>, paste the JSON above and press <strong>Execute</strong>.</p>
+<h2 id="post-put-delete--3-put-update-a-book">3. PUT: update a book</h2>
+<p>PUT sends the <strong>whole new version</strong> of a book. We find the book with the same title and replace it:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/books/update_book"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_book</span><span class="p">(</span><span class="n">updated_book</span><span class="o">=</span><span class="n">Body</span><span class="p">()):</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="n">BOOKS</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'title'</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">updated_book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'title'</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">():</span>
+            <span class="n">BOOKS</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">updated_book</span>
+</code></pre></div>
+
+<p>My version uses <strong><code>enumerate</code></strong>, which hands you the index <em>and</em> the item together, so there's no <code>BOOKS[i]</code> lookup on every line:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/books/update_book"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_book</span><span class="p">(</span><span class="n">update_book</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Body</span><span class="p">()]):</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">book</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"title"</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">update_book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"title"</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">():</span>
+            <span class="n">BOOKS</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">update_book</span>
+            <span class="k">return</span> <span class="n">BOOKS</span>
+</code></pre></div>
+
+<div class="box key">
+<p class="box-t">PUT vs PATCH</p>
+<p><strong>PUT</strong> replaces the <strong>whole</strong> thing: send every field, and what you send becomes the new book. If you leave out <code>category</code>, the stored book no longer has a category.
+<strong>PATCH</strong> changes <strong>only the fields you send</strong>: <code>{"category": "history"}</code> would change just the category. The course uses PUT for updates; PATCH is written with <code>@app.patch(...)</code> the same way, but your code has to merge the new fields into the old ones.</p>
+</div>
+<h2 id="post-put-delete--4-delete-remove-a-book">4. DELETE: remove a book</h2>
+<p>DELETE doesn't need a body: the title in the <strong>path</strong> says which book to remove.</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/books/delete_book/</span><span class="si">{book_title}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_book</span><span class="p">(</span><span class="n">book_title</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="n">BOOKS</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'title'</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">book_title</span><span class="o">.</span><span class="n">casefold</span><span class="p">():</span>
+            <span class="n">BOOKS</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+            <span class="k">break</span>
+</code></pre></div>
+
+<p><strong><code>break</code> matters here.</strong> Once you <code>pop</code> an item, the list is one shorter, but <code>range(len(BOOKS))</code> was worked out at the start. Keep looping and you'd run off the end with an <code>IndexError</code>. We only want to delete one book anyway, so stop as soon as it's found.</p>
+<h2 id="post-put-delete--5-try-the-whole-api">5. Try the whole API</h2>
+<p>This is a pretend copy of my <code>books_prac.py</code> running in your browser. Send GETs, create a book, update it, delete it. Press <strong>Restart server</strong> to see what <code>--reload</code> does to the data.</p>
+<div class="demo" data-demo="booksapi"></div>
+<div class="box warn">
+<p class="box-t">Body() with a plain dict accepts anything</p>
+<p>Try sending <code>{"tittle": "Oops"}</code> (a typo) to create_book above. It's <strong>accepted</strong>. Now search for a title that isn't in the list, like <code>GET /books/Nothing</code>: the loop reaches the bad book, <code>book.get('title')</code> is <code>None</code>, and <code>None.casefold()</code> is an error, so the server answers <strong>500 Internal Server Error</strong>. A plain dict has no rules about which fields must exist or what type they are. Fixing this is exactly what <strong>Project 2 and Pydantic</strong> are for.</p>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="2"><p class="qt">Where does the data for a new book travel in a POST request?</p><div class="opts">
+<button class="opt" type="button" data-i="0">In the URL path</button>
+<button class="opt" type="button" data-i="1">In the query string</button>
+<button class="opt" type="button" data-i="2">In the request body</button>
+</div><p class="exp" hidden>The body carries the JSON. The path says where it goes.</p></div>
+<div class="q" data-correct="0"><p class="qt">What's the difference between PUT and PATCH?</p><div class="opts">
+<button class="opt" type="button" data-i="0">PUT replaces the whole item; PATCH changes only the fields you send</button>
+<button class="opt" type="button" data-i="1">PUT creates, PATCH deletes</button>
+<button class="opt" type="button" data-i="2">There is no difference</button>
+</div><p class="exp" hidden>PUT = full replacement. PATCH = partial update.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why is there a <code>break</code> after <code>BOOKS.pop(i)</code> in delete_book?</p><div class="opts">
+<button class="opt" type="button" data-i="0">To make the function return faster to the user</button>
+<button class="opt" type="button" data-i="1">The list just got shorter, so carrying on with the old indexes could go past the end</button>
+<button class="opt" type="button" data-i="2"><code>pop</code> doesn't work without it</button>
+</div><p class="exp" hidden>Removing an item while looping over indexes shifts everything after it. Stop once the book is deleted.</p></div>
+<div class="q" data-correct="1"><p class="qt"><code>Annotated[dict, Body()]</code> means…</p><div class="opts">
+<button class="opt" type="button" data-i="0">The body must be empty</button>
+<button class="opt" type="button" data-i="1">The value is a dict, and FastAPI should read it from the request body</button>
+<button class="opt" type="button" data-i="2">Two arguments: a dict and a body</button>
+</div><p class="exp" hidden>Annotated = type + extra info for FastAPI. Same meaning as <code>new_book=Body()</code>.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Data to create or change things goes in the <strong>request body</strong> as JSON. Read it with <code>Body()</code>.</li>
+<li><code>@app.post</code> create · <code>@app.put</code> replace · <code>@app.patch</code> partial update · <code>@app.delete</code> remove.</li>
+<li><code>Annotated[dict, Body()]</code> is the modern way to write <code>=Body()</code>.</li>
+<li>Use <strong>/docs → Try it out</strong> to send POST, PUT and DELETE requests.</li>
+<li>A plain dict body has <strong>no validation</strong>: wrong or missing fields get in. Pydantic fixes that.</li>
+</ul>
+</div>

@@ -1,0 +1,27 @@
+{
+  "parts": [
+    {"name": "Getting started", "color": "blue"},
+    {"name": "Project 1: Books API", "color": "amber"},
+    {"name": "Project 2: Pydantic and validation", "color": "green"},
+    {"name": "Databases and login", "color": "red"},
+    {"name": "Ship it", "color": "purple"}
+  ],
+  "stations": [
+    {"id": "start-here", "title": "Start Here", "short": "Start here", "part": 0},
+    {"id": "fastapi-uvicorn", "title": "FastAPI and Uvicorn: Your First Running App", "short": "FastAPI & Uvicorn", "part": 0},
+    {"id": "get-path-query", "title": "GET Requests: Path and Query Parameters", "short": "GET, path & query", "part": 1},
+    {"id": "post-put-delete", "title": "POST, PUT, PATCH and DELETE", "short": "POST, PUT, DELETE", "part": 1},
+    {"id": "pydantic-models", "title": "Book Class and Pydantic Models", "short": "Class & Pydantic", "part": 2},
+    {"id": "param-validation", "title": "Validating Path and Query Parameters", "short": "Param validation", "part": 2},
+    {"id": "status-codes", "title": "Status Codes and HTTPException", "short": "Status codes", "part": 2},
+    {"id": "sqlalchemy", "title": "SQLAlchemy and SQLite: The Todo App", "short": "SQLAlchemy", "part": 3},
+    {"id": "routers", "title": "Routers: Splitting a Big App", "short": "Routers", "part": 3},
+    {"id": "auth-jwt", "title": "Login with OAuth2, Password Hashing and JWT", "short": "Auth & JWT", "part": 3},
+    {"id": "postgres-mysql", "title": "Moving to PostgreSQL or MySQL", "short": "Postgres / MySQL", "part": 3},
+    {"id": "alembic", "title": "Alembic: Database Migrations", "short": "Alembic", "part": 4},
+    {"id": "testing", "title": "Testing with pytest", "short": "Testing", "part": 4},
+    {"id": "full-stack", "title": "Full Stack with Jinja Templates", "short": "Full stack", "part": 4},
+    {"id": "deploy", "title": "Deploying a FastAPI App", "short": "Deploy", "part": 4},
+    {"id": "job-ready", "title": "Cheat Sheet and Interview Questions", "short": "Job ready", "part": 4}
+  ]
+}

@@ -1,0 +1,121 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>How these notes are organised, and how they grow as I learn</li>
+<li>What an API is, and what FastAPI does, in one minute</li>
+<li>The words you'll hear all the time: API, endpoint, HTTP method, JSON, server</li>
+</ul>
+</div>
+<p>Welcome! These are my <strong>FastAPI</strong> notes, written while I follow the Udemy course <em>FastAPI – The Complete Course</em>. They're for <strong>beginners</strong>: if a word sounds scary, it's explained the first time it shows up. If you know basic Python (variables, lists, dictionaries, functions, <code>for</code> loops), you're ready.</p>
+<h2 id="start-here--how-every-station-works">How every station works</h2>
+<p>Each chapter is a station on the map. At every station you'll find the same things:</p>
+<ul>
+<li><strong>"Think of it like…" boxes</strong> that explain an idea with something from everyday life.</li>
+<li><strong>My real code, one piece at a time.</strong> Every code block has a <strong>Copy</strong> button.</li>
+<li><strong>Live demos</strong> you can click right inside the page. Some of them are a pretend FastAPI server running in your browser, so you can send requests without starting anything.</li>
+<li><strong>"Careful" boxes</strong> for the common errors, and <strong>"Things that broke"</strong> boxes for real errors I hit.</li>
+<li><strong>A short quiz</strong> at the end, and a <strong>"Remember"</strong> list with the few things to keep.</li>
+</ul>
+<p>When you finish a station, press <strong>Mark this station as done</strong> at the bottom. Your progress shows on the map on the home page (saved in this browser only).</p>
+<h2 id="start-here--fastapi-in-one-minute">FastAPI in one minute</h2>
+<p>Apps don't talk to databases directly. Your phone's food app, a React website, another server: they all send a <strong>request</strong> to a program on a server, and that program sends back a <strong>response</strong>, usually some <strong>JSON</strong> data. That program in the middle is an <strong>API</strong> (Application Programming Interface).</p>
+<p><strong>FastAPI</strong> is a Python library for writing that program. You write normal Python functions, put a small label on top saying which URL they answer, and FastAPI does the rest: reading the request, checking the data, turning your return value into JSON, and even writing documentation pages for you.</p>
+<div class="box analogy">
+<p class="box-t">Think of it like a railway enquiry counter</p>
+<p>You walk up to the counter (the <strong>API</strong>) and ask a question in a fixed format: <em>"Train 12560, status?"</em>. The clerk doesn't let you walk into the control room (the <strong>database</strong>). They look it up and give you an answer in a fixed format. Different windows handle different jobs: one for enquiry, one for booking, one for cancellation. In FastAPI, each window is an <strong>endpoint</strong>, and the kind of job (look up, book, change, cancel) is the <strong>HTTP method</strong>.</p>
+</div>
+<p>This is the smallest FastAPI app there is. The next station shows how to run it.</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">home</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello from FastAPI!"</span><span class="p">}</span>
+</code></pre></div>
+
+<h2 id="start-here--the-words-you-ll-hear-all-the-time">The words you'll hear all the time</h2>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>What it is</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>API</strong></td>
+<td>A program that answers requests from other programs</td>
+<td>Our Books API</td>
+</tr>
+<tr>
+<td><strong>Endpoint</strong></td>
+<td>One URL + method that the API answers</td>
+<td><code>GET /books</code></td>
+</tr>
+<tr>
+<td><strong>HTTP method</strong></td>
+<td>The kind of job you're asking for</td>
+<td><code>GET</code> read, <code>POST</code> create, <code>PUT</code> update, <code>DELETE</code> remove</td>
+</tr>
+<tr>
+<td><strong>Path</strong></td>
+<td>The part of the URL after the domain</td>
+<td><code>/books/Title One</code></td>
+</tr>
+<tr>
+<td><strong>JSON</strong></td>
+<td>The text format data travels in; looks like a Python dict</td>
+<td><code>{"title": "Title One"}</code></td>
+</tr>
+<tr>
+<td><strong>Server</strong></td>
+<td>The program that listens for requests and runs your code</td>
+<td><strong>Uvicorn</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Try it: this is a pretend version of the Books API we build in Project 1. Pick a request, send it, and look at what comes back.</p>
+<div class="demo" data-demo="roundtrip"></div>
+<div class="box key">
+<p class="box-t">The big idea</p>
+<p>A client sends a <strong>request</strong> (method + path, sometimes some data). The API runs <strong>one Python function</strong> for it and sends back a <strong>response</strong> (a status code + JSON). Almost everything in FastAPI is about deciding <em>which</em> function runs and <em>what data</em> it gets.</p>
+</div>
+<h2 id="start-here--how-these-notes-grow">How these notes grow</h2>
+<p>The map on the home page shows the whole course, but most stations are <strong>dashed</strong> at first. Each one lights up when I reach that part of the course and write it up, so this guide is a record of real learning. When I hit a real error, it goes into a <strong>Things that broke</strong> box in the station where it happened.</p>
+<h2 id="start-here--a-study-plan-that-works">A study plan that works</h2>
+<ol>
+<li><strong>Watch a lecture, then type the code yourself.</strong> Don't copy-paste; typos teach you the error messages.</li>
+<li><strong>Open <code>/docs</code> and try every endpoint</strong> you write. It's the fastest way to see what your API really does.</li>
+<li><strong>Read the matching station here</strong> to make sure the <em>why</em> is clear.</li>
+<li><strong>Change one thing and predict the result</strong> before you run it. Swap the order of two routes, rename a parameter, send bad data.</li>
+<li><strong>Build a tiny API of your own</strong> after Project 2 (movies, recipes, cricket scores). Recruiters love a small, clean FastAPI project on GitHub.</li>
+</ol>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">What does an API mainly do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It stores data on your hard disk</button>
+<button class="opt" type="button" data-i="1">It receives requests from other programs and sends back responses</button>
+<button class="opt" type="button" data-i="2">It draws the web page in the browser</button>
+</div><p class="exp" hidden>The API sits in the middle: clients ask, it does the work (often with a database), and answers, usually in JSON.</p></div>
+<div class="q" data-correct="0"><p class="qt">Which HTTP method do you use to read data?</p><div class="opts">
+<button class="opt" type="button" data-i="0">GET</button>
+<button class="opt" type="button" data-i="1">POST</button>
+<button class="opt" type="button" data-i="2">DELETE</button>
+</div><p class="exp" hidden>GET reads. POST creates, PUT/PATCH update, DELETE removes.</p></div>
+<div class="q" data-correct="1"><p class="qt">In FastAPI, what usually decides which function runs?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The name of the function</button>
+<button class="opt" type="button" data-i="1">The HTTP method and the path in the request</button>
+<button class="opt" type="button" data-i="2">The order you call the functions in</button>
+</div><p class="exp" hidden>The decorator, like <code>@app.get("/books")</code>, ties a method + path to a function. The function's name doesn't matter to the client.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>An <strong>API</strong> answers requests from other programs, usually with <strong>JSON</strong>.</li>
+<li>An <strong>endpoint</strong> = an HTTP <strong>method</strong> + a <strong>path</strong>, e.g. <code>GET /books</code>.</li>
+<li>In FastAPI you write a normal Python function and put <code>@app.get(...)</code> (or post/put/delete) on top.</li>
+<li>What you <code>return</code> (a dict or a list) becomes the JSON response.</li>
+</ul>
+</div>

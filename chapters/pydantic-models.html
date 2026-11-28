@@ -1,0 +1,218 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>Why Project 2 swaps the list of dicts for a <strong><code>Book</code> class</strong></li>
+<li>How to write a class with <code>__init__</code> and make objects from it</li>
+<li>What <strong>Pydantic</strong> is, and how a <code>BaseModel</code> checks incoming data for you</li>
+<li>How <code>Field(...)</code> adds rules like minimum length and number ranges</li>
+<li>What the <strong>422</strong> error means, and how <code>**book_request.model_dump()</code> turns a request into a <code>Book</code></li>
+</ul>
+</div>
+<div class="box tip">
+<p class="box-t">I&#x27;m in the middle of this part</p>
+<p>This station grows as I go through Project 2. Right now it covers the <code>Book</code> class, <code>BaseModel</code> and <code>Field</code> validation. Status codes and errors get their own stations next.</p>
+</div>
+<h2 id="pydantic-models--1-why-change-anything">1. Why change anything?</h2>
+<p>Project 1 worked, but the last station showed the weak spot: <code>Body()</code> takes <strong>any</strong> JSON. A typo like <code>"tittle"</code>, a missing author, a rating of <code>"five"</code>: all accepted, and the bugs show up later in a different endpoint. Project 2 fixes this in two steps:</p>
+<ol>
+<li>Describe what a book <strong>is</strong>, using a Python <strong>class</strong>.</li>
+<li>Describe what a <strong>request</strong> must look like, using <strong>Pydantic</strong>, and let FastAPI reject anything that doesn't fit, before your code even runs.</li>
+</ol>
+<p>The books get richer too: an <code>id</code>, a <code>description</code> and a <code>rating</code>.</p>
+<h2 id="pydantic-models--2-the-book-class">2. The Book class</h2>
+<p>A <strong>class</strong> is a blueprint; an <strong>object</strong> is one thing built from it. <code>__init__</code> runs when you build an object and stores the values on it with <code>self.</code>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">:</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="nb">id</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">author</span><span class="p">,</span> <span class="n">description</span><span class="p">,</span> <span class="n">rating</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="nb">id</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">title</span> <span class="o">=</span> <span class="n">title</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">author</span> <span class="o">=</span> <span class="n">author</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">description</span> <span class="o">=</span> <span class="n">description</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">rating</span> <span class="o">=</span> <span class="n">rating</span>
+
+
+<span class="n">BOOKS</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'Computer Science Pro'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A very nice book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'Be Fast with FastAPI'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A great book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s1">'Master Endpoints'</span><span class="p">,</span> <span class="s1">'codingwithroby'</span><span class="p">,</span> <span class="s1">'A awesome book!'</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s1">'HP1'</span><span class="p">,</span> <span class="s1">'Author 1'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'HP2'</span><span class="p">,</span> <span class="s1">'Author 2'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span>
+    <span class="n">Book</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'HP3'</span><span class="p">,</span> <span class="s1">'Author 3'</span><span class="p">,</span> <span class="s1">'Book Description'</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="p">]</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all_books</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">BOOKS</span>
+</code></pre></div>
+
+<ul>
+<li>The lines like <strong><code>id: int</code></strong> at the top are just labels for readers and editors. The real work is in <code>__init__</code>.</li>
+<li><strong><code>Book(1, 'Computer Science Pro', ...)</code></strong> calls <code>__init__</code> with those values, in order.</li>
+<li>You read a value with a dot: <code>book.title</code>, not <code>book.get('title')</code> like before.</li>
+<li><code>GET /books</code> still returns nice JSON: FastAPI knows how to turn simple objects into JSON.</li>
+</ul>
+<div class="box analogy">
+<p class="box-t">Think of it like an Aadhaar form</p>
+<p>The <strong>class</strong> is the blank form: it lists the boxes (name, date of birth, address). Each filled-in form is an <strong>object</strong>. Every form has the same boxes, so whoever reads them always knows where the name is. A dict is like a blank sheet of paper: people can write anything, anywhere.</p>
+</div>
+<h2 id="pydantic-models--3-pydantic-and-basemodel">3. Pydantic and BaseModel</h2>
+<p><strong>Pydantic</strong> is a library (FastAPI installs it for you) that checks data against a description. You describe the shape by making a class that <strong>inherits from <code>BaseModel</code></strong> and listing the fields with types. No <code>__init__</code> needed: Pydantic writes it.</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BookRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span>
+</code></pre></div>
+
+<p>Now use it as the type of the argument. FastAPI sees a <code>BaseModel</code> and knows it comes from the <strong>body</strong>, so you don't need <code>Body()</code> any more:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/create-book"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_book</span><span class="p">(</span><span class="n">book_request</span><span class="p">:</span> <span class="n">BookRequest</span><span class="p">):</span>
+    <span class="n">new_book</span> <span class="o">=</span> <span class="n">Book</span><span class="p">(</span><span class="o">**</span><span class="n">book_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+    <span class="n">BOOKS</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">new_book</span><span class="p">)</span>
+</code></pre></div>
+
+<p>What happens on every request:</p>
+<ol>
+<li>FastAPI reads the JSON body.</li>
+<li>Pydantic checks it against <code>BookRequest</code>: every field there? Right types? It even converts safe cases, like <code>"5"</code> → <code>5</code>.</li>
+<li>If something's wrong, FastAPI answers <strong>422</strong> with a list of the problems, and <strong>your function never runs</strong>.</li>
+<li>If all is fine, <code>book_request</code> is a <code>BookRequest</code> object with clean data.</li>
+</ol>
+<h2 id="pydantic-models--4-turning-the-request-into-a-book">4. Turning the request into a Book</h2>
+<div class="hl"><pre><span></span><code><span class="n">new_book</span> <span class="o">=</span> <span class="n">Book</span><span class="p">(</span><span class="o">**</span><span class="n">book_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+</code></pre></div>
+
+<p>Read it from the inside out:</p>
+<ul>
+<li><strong><code>book_request.model_dump()</code></strong> turns the Pydantic object into a plain dict: <code>{'id': 7, 'title': 'New', ...}</code>. (Older Pydantic v1 code calls this <code>.dict()</code>; you'll see both in tutorials. In Pydantic v2, use <code>model_dump()</code>.)</li>
+<li><strong><code>**</code></strong> unpacks the dict into <strong>keyword arguments</strong>, so the line means <code>Book(id=7, title='New', author=..., description=..., rating=...)</code>.</li>
+<li>That calls <code>Book.__init__</code>, and we get a real <code>Book</code> object to store.</li>
+</ul>
+<div class="box key">
+<p class="box-t">Why two classes?</p>
+<p><code>Book</code> is how we <strong>store</strong> a book inside the app. <code>BookRequest</code> is the <strong>rules for incoming data</strong>. Keeping them separate means the rules for what a client may send can differ from what we keep, for example the client shouldn't choose the <code>id</code> (next section).</p>
+</div>
+<h2 id="pydantic-models--5-field-adding-rules">5. Field: adding rules</h2>
+<p>Types alone allow an empty title or a rating of 500. <strong><code>Field</code></strong> adds limits:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BookRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s1">'ID is not needed on create'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>min_length=3</code> / <code>max_length=100</code></td>
+<td>the text must be at least 3 / at most 100 characters</td>
+</tr>
+<tr>
+<td><code>gt=0</code> / <code>lt=6</code></td>
+<td>number <strong>g</strong>reater <strong>t</strong>han 0 and <strong>l</strong>ess <strong>t</strong>han 6, so 1 to 5</td>
+</tr>
+<tr>
+<td><code>ge</code> / <code>le</code></td>
+<td>greater-or-equal / less-or-equal</td>
+</tr>
+<tr>
+<td><code>Optional[int] = Field(default=None)</code></td>
+<td>the field may be left out; it's then <code>None</code></td>
+</tr>
+</tbody>
+</table>
+<p>Try breaking the rules. This runs the same checks Pydantic does and shows the response FastAPI would send:</p>
+<div class="demo" data-demo="pydantic"></div>
+<h2 id="pydantic-models--6-reading-a-422-error">6. Reading a 422 error</h2>
+<p>Send a title that's too short and FastAPI answers <strong>422 Unprocessable Entity</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"detail"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string_too_short"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"loc"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"body"</span><span class="p">,</span><span class="w"> </span><span class="s2">"title"</span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"msg"</span><span class="p">:</span><span class="w"> </span><span class="s2">"String should have at least 3 characters"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"input"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Hi"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"ctx"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"min_length"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>loc</code></strong>: <em>where</em> the problem is: in the body, field <code>title</code>.</li>
+<li><strong><code>msg</code></strong>: what's wrong, in plain English.</li>
+<li><strong><code>input</code></strong>: what you actually sent.</li>
+<li>If several fields are wrong, you get one entry per problem, all at once.</li>
+</ul>
+<h2 id="pydantic-models--7-letting-the-server-choose-the-id">7. Letting the server choose the id</h2>
+<p>The client shouldn't pick an <code>id</code> (two clients could pick the same one). So <code>id</code> is optional in the request, and the server sets it to the last book's id + 1:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/create-book"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_book</span><span class="p">(</span><span class="n">book_request</span><span class="p">:</span> <span class="n">BookRequest</span><span class="p">):</span>
+    <span class="n">new_book</span> <span class="o">=</span> <span class="n">Book</span><span class="p">(</span><span class="o">**</span><span class="n">book_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+    <span class="n">BOOKS</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">find_book_id</span><span class="p">(</span><span class="n">new_book</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">find_book_id</span><span class="p">(</span><span class="n">book</span><span class="p">:</span> <span class="n">Book</span><span class="p">):</span>
+    <span class="n">book</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="mi">1</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">BOOKS</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">id</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="n">book</span>
+</code></pre></div>
+
+<p><strong><code>BOOKS[-1]</code></strong> is the last item in the list. The one-line <code>if</code> reads: <em>if the list is empty, use 1, otherwise last id + 1</em>.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Where does FastAPI read a <code>BaseModel</code> argument like <code>book_request: BookRequest</code> from?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The query string</button>
+<button class="opt" type="button" data-i="1">The request body</button>
+<button class="opt" type="button" data-i="2">The path</button>
+</div><p class="exp" hidden>Pydantic models are read from the JSON body. You don't need <code>Body()</code> for them.</p></div>
+<div class="q" data-correct="2"><p class="qt">A request sends <code>"rating": 9</code> and the model has <code>rating: int = Field(gt=0, lt=6)</code>. What happens?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The book is saved with rating 9</button>
+<button class="opt" type="button" data-i="1">The rating is changed to 5</button>
+<button class="opt" type="button" data-i="2">FastAPI answers 422 and the function never runs</button>
+</div><p class="exp" hidden>Validation happens before your code. The 422 response lists what's wrong.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>Book(**book_request.model_dump())</code> do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Turns the request into a dict, then passes each key as a named argument to <code>Book</code></button>
+<button class="opt" type="button" data-i="1">Multiplies the book by two</button>
+<button class="opt" type="button" data-i="2">Saves the book to the database</button>
+</div><p class="exp" hidden><code>model_dump()</code> → dict, <code>**</code> → keyword arguments, <code>Book(...)</code> → a new Book object.</p></div>
+<div class="q" data-correct="1"><p class="qt">In Pydantic v2, which method turns a model into a dict?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>.dict()</code></button>
+<button class="opt" type="button" data-i="1"><code>.model_dump()</code></button>
+<button class="opt" type="button" data-i="2"><code>.to_json()</code></button>
+</div><p class="exp" hidden><code>.dict()</code> is the old v1 name. It still appears in older tutorials.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>A <strong>class</strong> is a blueprint; <code>__init__</code> fills in each object. Read values with <code>book.title</code>.</li>
+<li>A <strong>Pydantic <code>BaseModel</code></strong> describes the request; FastAPI checks every body against it.</li>
+<li>Bad data gets a <strong>422</strong> with <code>loc</code> and <code>msg</code> for every problem, and your function doesn't run.</li>
+<li><code>Field(min_length=..., max_length=..., gt=..., lt=...)</code> adds rules on top of types.</li>
+<li><code>Book(**request.model_dump())</code> turns a request model into a stored object.</li>
+</ul>
+</div>

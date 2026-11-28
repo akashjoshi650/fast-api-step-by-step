@@ -1,0 +1,157 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What <strong>REST</strong> means, and how GET, POST, PUT, PATCH and DELETE map to CRUD</li>
+<li><strong>Path parameters</strong>: <code>/books/{book_title}</code>, and why spaces show up as <code>%20</code></li>
+<li>Why the <strong>order of your routes</strong> matters, and the bug it causes</li>
+<li><strong>Query parameters</strong>: <code>/books/?category=science</code></li>
+<li>How to use a path parameter and a query parameter <strong>together</strong></li>
+</ul>
+</div>
+<p>Project 1 is a small <strong>Books API</strong>. All of it works on the <code>BOOKS</code> list from the last station. This station is about reading data: the <strong>GET</strong> requests.</p>
+<h2 id="get-path-query--1-rest-and-the-http-methods">1. REST and the HTTP methods</h2>
+<p><strong>REST</strong> is a set of habits for designing APIs. The main habit: the URL names <em>the thing</em> (<code>/books</code>), and the <strong>HTTP method</strong> says <em>what to do</em> with it. The four basic jobs on data are called <strong>CRUD</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>CRUD job</th>
+<th>HTTP method</th>
+<th>Books example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>C</strong>reate</td>
+<td><code>POST</code></td>
+<td>add a new book</td>
+</tr>
+<tr>
+<td><strong>R</strong>ead</td>
+<td><code>GET</code></td>
+<td>get all books, or one book</td>
+</tr>
+<tr>
+<td><strong>U</strong>pdate</td>
+<td><code>PUT</code> (whole thing) / <code>PATCH</code> (some fields)</td>
+<td>change a book</td>
+</tr>
+<tr>
+<td><strong>D</strong>elete</td>
+<td><code>DELETE</code></td>
+<td>remove a book</td>
+</tr>
+</tbody>
+</table>
+<p>In FastAPI each method has its own decorator: <code>@app.get</code>, <code>@app.post</code>, <code>@app.put</code>, <code>@app.patch</code>, <code>@app.delete</code>. This station is all <code>@app.get</code>; the next one does the rest.</p>
+<h2 id="get-path-query--2-path-parameters-one-book-by-its-title">2. Path parameters: one book by its title</h2>
+<p>A <strong>path parameter</strong> is a part of the path that changes. You put it in curly brackets, and give the function an argument <strong>with the same name</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_title}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book</span><span class="p">(</span><span class="n">book_title</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'title'</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">book_title</span><span class="o">.</span><span class="n">casefold</span><span class="p">():</span>
+            <span class="k">return</span> <span class="n">book</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>{book_title}</code></strong> says: whatever is written here in the URL, catch it.</li>
+<li><strong><code>book_title: str</code></strong> receives it. The type hint <code>str</code> tells FastAPI what type to expect (if you wrote <code>int</code>, FastAPI would reject <code>abc</code> with an error).</li>
+<li><strong><code>.casefold()</code></strong> makes both sides lowercase-ish so <code>title one</code> matches <code>Title One</code>. It's like <code>.lower()</code>, but also handles letters from other languages correctly.</li>
+<li>If nothing matches, the function ends without a <code>return</code>, so Python returns <code>None</code> and the response is <code>null</code>. (Project 2 changes this to a proper <strong>404 Not Found</strong>.)</li>
+</ul>
+<div class="box key">
+<p class="box-t">Spaces in URLs become %20</p>
+<p>A URL can't contain a real space. When you type <code>/books/Title One</code>, the browser sends <code>/books/Title%20One</code>. <strong><code>%20</code> is the code for a space.</strong> FastAPI decodes it before giving it to you, so <code>book_title</code> is <code>"Title One"</code> again.</p>
+</div>
+<h2 id="get-path-query--3-route-order-the-first-match-wins">3. Route order: the first match wins</h2>
+<p>FastAPI checks your routes <strong>from top to bottom</strong> and runs the <strong>first</strong> one that matches. That causes a classic bug. Say you add a fixed route for a favourite book:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_title}</span><span class="s2">"</span><span class="p">)</span>      <span class="c1"># dynamic: matches ANY /books/something</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book</span><span class="p">(</span><span class="n">book_title</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="o">...</span>
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/mybook"</span><span class="p">)</span>            <span class="c1"># fixed: never reached!</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_favourite_book</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'My Favourite Book'</span><span class="p">}</span>
+</code></pre></div>
+
+<p>A request to <code>/books/mybook</code> matches the first route (with <code>book_title = "mybook"</code>), so the second one never runs. <strong>Put fixed paths above dynamic ones.</strong> See it happen:</p>
+<div class="demo" data-demo="routeorder"></div>
+<h2 id="get-path-query--4-query-parameters-filter-by-category">4. Query parameters: filter by category</h2>
+<p>A <strong>query parameter</strong> comes after a <code>?</code> in the URL as <code>name=value</code>. Several are joined with <code>&amp;</code>: <code>/books/?category=math&amp;author=Author%20Two</code>.</p>
+<p>In FastAPI you don't write it in the path at all. Any function argument that <strong>isn't</strong> in the path becomes a query parameter:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_category_by_query</span><span class="p">(</span><span class="n">category</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">books_to_return</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'category'</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">category</span><span class="o">.</span><span class="n">casefold</span><span class="p">():</span>
+            <span class="n">books_to_return</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">books_to_return</span>
+</code></pre></div>
+
+<p><code>GET /books/?category=science</code> returns the two science books. In my practice file I wrote the same thing as a <strong>list comprehension</strong>, which does the loop in one line:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_category_by_query</span><span class="p">(</span><span class="n">category</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">books</span> <span class="o">=</span> <span class="p">[</span><span class="n">book</span> <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span> <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"category"</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">category</span><span class="o">.</span><span class="n">casefold</span><span class="p">()]</span>
+    <span class="k">return</span> <span class="n">books</span>
+</code></pre></div>
+
+<div class="box tip">
+<p class="box-t">Path or query: which one?</p>
+<p>Use a <strong>path</strong> parameter to point at <strong>one specific thing</strong> (<code>/books/Title One</code>). Use a <strong>query</strong> parameter to <strong>filter, sort or search</strong> a list (<code>/books/?category=math</code>). A query parameter declared like <code>category: str</code> is <strong>required</strong>; if it's missing, FastAPI answers with a 422 error saying the field is missing.</p>
+</div>
+<h2 id="get-path-query--5-path-and-query-together">5. Path and query together</h2>
+<p>You can mix both. Here the author comes from the path and the category from the query:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_author}</span><span class="s2">/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_author_category_by_query</span><span class="p">(</span><span class="n">book_author</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">category</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">books</span> <span class="o">=</span> <span class="p">[</span><span class="n">book</span> <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span>
+             <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"author"</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">book_author</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span>
+             <span class="ow">and</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"category"</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">category</span><span class="o">.</span><span class="n">casefold</span><span class="p">()]</span>
+    <span class="k">return</span> <span class="n">books</span>
+</code></pre></div>
+
+<p><code>GET /books/Author Two/?category=math</code> → only <em>Title Six</em>. FastAPI knows <code>book_author</code> is a path parameter because <code>{book_author}</code> is in the path, and <code>category</code> is a query parameter because it isn't.</p>
+<p>Take any URL apart here to see which piece goes where:</p>
+<div class="demo" data-demo="urlparts"></div>
+<h2 id="get-path-query--6-the-assignment-all-books-by-one-author">6. The assignment: all books by one author</h2>
+<p>The course asks for an endpoint that returns every book by an author. I solved it with a path parameter on its own path:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/by_author/</span><span class="si">{book_author}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_books_by_author</span><span class="p">(</span><span class="n">book_author</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">books</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">book</span> <span class="ow">in</span> <span class="n">BOOKS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">book</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"author"</span><span class="p">)</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="o">==</span> <span class="n">book_author</span><span class="o">.</span><span class="n">casefold</span><span class="p">():</span>
+            <span class="n">books</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">books</span>
+</code></pre></div>
+
+<p>The course's version uses a query parameter instead (<code>/books/byauthor/?author=Author Two</code>). Both are fine. Notice where it sits: <code>/books/by_author/{book_author}</code> has <strong>two</strong> parts after <code>/books</code>, so it doesn't clash with <code>/books/{book_title}</code>, which only catches one part.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">What does <code>%20</code> mean in <code>/books/Title%20One</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A typo in the URL</button>
+<button class="opt" type="button" data-i="1">A space</button>
+<button class="opt" type="button" data-i="2">The 20th book</button>
+</div><p class="exp" hidden>URLs can't contain spaces, so they're encoded as %20. FastAPI decodes it back to a space for you.</p></div>
+<div class="q" data-correct="0"><p class="qt"><code>@app.get("/books/{book_title}")</code> is written above <code>@app.get("/books/mybook")</code>. What does <code>GET /books/mybook</code> run?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>read_book</code>, with <code>book_title = "mybook"</code></button>
+<button class="opt" type="button" data-i="1">The <code>/books/mybook</code> route, because it's an exact match</button>
+<button class="opt" type="button" data-i="2">Both, one after the other</button>
+</div><p class="exp" hidden>FastAPI runs the first route that matches, top to bottom. Fixed paths must go above dynamic ones.</p></div>
+<div class="q" data-correct="1"><p class="qt">In <code>async def read_category_by_query(category: str)</code> on path <code>/books/</code>, what is <code>category</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A path parameter</button>
+<button class="opt" type="button" data-i="1">A query parameter</button>
+<button class="opt" type="button" data-i="2">The request body</button>
+</div><p class="exp" hidden>It's not in the path, so FastAPI reads it from the query string: <code>/books/?category=math</code>.</p></div>
+<div class="q" data-correct="1"><p class="qt">You want to filter a list of books by category. Which is the usual choice?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A path parameter: <code>/books/math</code></button>
+<button class="opt" type="button" data-i="1">A query parameter: <code>/books/?category=math</code></button>
+<button class="opt" type="button" data-i="2">A POST request</button>
+</div><p class="exp" hidden>Paths point at one thing; queries filter, sort and search lists.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>REST: the URL names the thing, the method says what to do. GET read · POST create · PUT/PATCH update · DELETE remove.</li>
+<li><strong>Path parameter</strong>: <code>{name}</code> in the path + an argument with the same name.</li>
+<li><strong>Query parameter</strong>: any argument that's not in the path, sent as <code>?name=value</code>.</li>
+<li>Routes are matched <strong>top to bottom</strong>; put fixed paths like <code>/books/mybook</code> above <code>/books/{book_title}</code>.</li>
+<li><code>%20</code> is a space. <code>.casefold()</code> makes comparisons ignore upper/lower case.</li>
+</ul>
+</div>

@@ -1,0 +1,168 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What <strong>FastAPI</strong> is, and what <strong>Uvicorn</strong> is, and why you need both</li>
+<li>How to set up a project folder with a <strong>virtual environment</strong></li>
+<li>What every part of <code>uvicorn books:app --reload</code> means</li>
+<li>How the decorator <code>@app.get("/books")</code> connects a URL to a function</li>
+<li>The free documentation pages FastAPI makes for you at <strong>/docs</strong></li>
+</ul>
+</div>
+<p>In this station we install FastAPI, write the first endpoint of the Books project and run it.</p>
+<h2 id="fastapi-uvicorn--1-fastapi-vs-uvicorn">1. FastAPI vs Uvicorn</h2>
+<p>They're two different things, and you need both:</p>
+<ul>
+<li><strong>FastAPI</strong> is the <em>framework</em>: the library you import in Python. You use it to describe your API: which URLs exist, what data they take, what they return.</li>
+<li><strong>Uvicorn</strong> is the <em>server</em>: the program that actually listens on a port (8000 by default), receives HTTP requests from the browser, hands them to your FastAPI app, and sends the answers back.</li>
+</ul>
+<div class="box analogy">
+<p class="box-t">Think of it like a restaurant</p>
+<p><strong>FastAPI</strong> is the menu and the kitchen's recipe book: it says what dishes exist and how each one is made. <strong>Uvicorn</strong> is the waiter: it stands at the door, takes orders from customers, carries them to the kitchen and brings the plates back. A recipe book with no waiter serves nobody; a waiter with no recipe book has nothing to serve.</p>
+</div>
+<p>Why "Fast"? Two reasons: it's one of the <strong>fastest Python frameworks</strong> (it's built on Starlette and runs async code), and it's <strong>fast to write</strong>: Python type hints like <code>book_title: str</code> are enough for FastAPI to read, check and document your data.</p>
+<h2 id="fastapi-uvicorn--2-setting-up-the-project">2. Setting up the project</h2>
+<p>A <strong>virtual environment</strong> is a private folder of Python packages just for this project, so FastAPI's version here never fights with another project's.</p>
+<div class="hl"><pre><span></span><code><span class="c1"># 1. make a folder for the course and go into it</span>
+mkdir<span class="w"> </span>fastapi
+<span class="nb">cd</span><span class="w"> </span>fastapi
+
+<span class="c1"># 2. create a virtual environment called fastapienv</span>
+python<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>fastapienv
+
+<span class="c1"># 3. switch it on (Windows)</span>
+fastapienv<span class="se">\S</span>cripts<span class="se">\a</span>ctivate
+<span class="c1"># (Mac / Linux: source fastapienv/bin/activate)</span>
+
+<span class="c1"># 4. install FastAPI and the Uvicorn server</span>
+pip<span class="w"> </span>install<span class="w"> </span>fastapi<span class="w"> </span>uvicorn
+</code></pre></div>
+
+<p>When the environment is on, your terminal line starts with <code>(fastapienv)</code>. Run <code>pip list</code> to check that <code>fastapi</code>, <code>uvicorn</code>, <code>starlette</code> and <code>pydantic</code> are there.</p>
+<div class="box tip">
+<p class="box-t">Use the same environment in your editor</p>
+<p>In VS Code or PyCharm, pick the interpreter inside <code>fastapienv</code> (<code>fastapienv\Scripts\python.exe</code>). Otherwise the editor underlines <code>from fastapi import FastAPI</code> in red even though the code runs fine in the terminal.</p>
+</div>
+<h2 id="fastapi-uvicorn--3-the-first-endpoint-books-py">3. The first endpoint: books.py</h2>
+<p>Make a folder <code>Project 1</code> with a file <code>books.py</code>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+
+<span class="n">BOOKS</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Title One'</span><span class="p">,</span> <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'Author One'</span><span class="p">,</span> <span class="s1">'category'</span><span class="p">:</span> <span class="s1">'science'</span><span class="p">},</span>
+    <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Title Two'</span><span class="p">,</span> <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'Author Two'</span><span class="p">,</span> <span class="s1">'category'</span><span class="p">:</span> <span class="s1">'science'</span><span class="p">},</span>
+    <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Title Three'</span><span class="p">,</span> <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'Author Three'</span><span class="p">,</span> <span class="s1">'category'</span><span class="p">:</span> <span class="s1">'history'</span><span class="p">},</span>
+    <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Title Four'</span><span class="p">,</span> <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'Author Four'</span><span class="p">,</span> <span class="s1">'category'</span><span class="p">:</span> <span class="s1">'math'</span><span class="p">},</span>
+    <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Title Five'</span><span class="p">,</span> <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'Author Five'</span><span class="p">,</span> <span class="s1">'category'</span><span class="p">:</span> <span class="s1">'math'</span><span class="p">},</span>
+    <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Title Six'</span><span class="p">,</span> <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'Author Two'</span><span class="p">,</span> <span class="s1">'category'</span><span class="p">:</span> <span class="s1">'math'</span><span class="p">}</span>
+<span class="p">]</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all_books</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">BOOKS</span>
+</code></pre></div>
+
+<p>Line by line:</p>
+<ul>
+<li><strong><code>from fastapi import FastAPI</code></strong> brings in the FastAPI class.</li>
+<li><strong><code>app = FastAPI()</code></strong> creates the app. Remember the variable name <code>app</code>: Uvicorn needs it.</li>
+<li><strong><code>BOOKS = [...]</code></strong> is our pretend database: a plain Python list of dictionaries. It lives in memory, so it resets every time the server restarts.</li>
+<li><strong><code>@app.get("/books")</code></strong> is a <strong>decorator</strong>. It tells FastAPI: <em>when a GET request comes to <code>/books</code>, run the function below.</em></li>
+<li><strong><code>async def read_all_books():</code></strong> is the function that runs. <code>async</code> lets the server handle other requests while this one waits on something slow (later, a database). For now, think of it as a normal function.</li>
+<li><strong><code>return BOOKS</code></strong> sends the list back. FastAPI turns the Python list into <strong>JSON</strong> automatically.</li>
+</ul>
+<h2 id="fastapi-uvicorn--4-running-it-uvicorn-books-app-reload">4. Running it: uvicorn books:app --reload</h2>
+<p>From inside the <code>Project 1</code> folder, with the environment on:</p>
+<div class="hl"><pre><span></span><code>uvicorn<span class="w"> </span>books:app<span class="w"> </span>--reload
+</code></pre></div>
+
+<p>Click each part of the command to see what it means:</p>
+<div class="demo" data-demo="uvicorncmd"></div>
+<p>Uvicorn prints something like this:</p>
+<div class="hl"><pre><span></span><code>INFO:     Will watch for changes in these directories: ['E:\\Projects\\FastAPI-The-Complete-Course-main\\Project 1']
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [12345] using WatchFiles
+INFO:     Application startup complete.
+</code></pre></div>
+
+<p>Now open <strong>http://127.0.0.1:8000/books</strong> in the browser and you'll see the six books as JSON. Press <strong>Ctrl + C</strong> in the terminal to stop the server.</p>
+<div class="box key">
+<p class="box-t">--reload is for development only</p>
+<p>With <code>--reload</code>, every time you save <code>books.py</code> the server restarts by itself. Handy while learning, but it also means <strong><code>BOOKS</code> goes back to the original six books</strong> on every save. Anything you added with POST is gone. That's normal: it's a list in memory, not a database.</p>
+</div>
+<div class="box warn">
+<p class="box-t">Common errors when starting Uvicorn</p>
+<ul>
+<li><strong><code>Could not import module "books"</code></strong>: you're in the wrong folder. <code>cd</code> into the folder that holds <code>books.py</code> first. The folder name has a space, so use quotes: <code>cd "Project 1"</code>.</li>
+<li><strong><code>Attribute "app" not found in module "books"</code></strong>: the part after the colon must match the variable name. If you wrote <code>my_app = FastAPI()</code>, run <code>uvicorn books:my_app --reload</code>.</li>
+<li><strong><code>[Errno 10048] ... address already in use</code></strong>: another server is still running on port 8000. Stop it with Ctrl + C, or use another port: <code>uvicorn books:app --reload --port 8001</code>.</li>
+<li><strong><code>'uvicorn' is not recognized</code></strong>: the virtual environment isn't switched on. Run <code>fastapienv\Scripts\activate</code> again.</li>
+</ul>
+</div>
+<h2 id="fastapi-uvicorn--5-free-docs-at-docs">5. Free docs at /docs</h2>
+<p>FastAPI reads your code and writes an interactive documentation page for it. With the server running, open:</p>
+<table>
+<thead>
+<tr>
+<th>URL</th>
+<th>What you get</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>http://127.0.0.1:8000/docs</code></td>
+<td><strong>Swagger UI</strong>: every endpoint, with a <strong>Try it out</strong> button to send real requests</td>
+</tr>
+<tr>
+<td><code>http://127.0.0.1:8000/redoc</code></td>
+<td><strong>ReDoc</strong>: the same information as a clean, read-only page</td>
+</tr>
+<tr>
+<td><code>http://127.0.0.1:8000/openapi.json</code></td>
+<td>The raw <strong>OpenAPI</strong> description both pages are built from</td>
+</tr>
+</tbody>
+</table>
+<p>You'll use <code>/docs</code> all the time: it's the easiest way to send POST, PUT and DELETE requests, which a browser address bar can't do.</p>
+<div class="box try">
+<p class="box-t">Try it yourself</p>
+<p>Add a second endpoint below the first, save, and check <code>/docs</code>. It shows up without restarting anything:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/api-endpoint"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">first_api</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Akash!"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">In <code>uvicorn books:app --reload</code>, what is <code>books</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The name of the BOOKS list</button>
+<button class="opt" type="button" data-i="1">The Python file <code>books.py</code>, without <code>.py</code></button>
+<button class="opt" type="button" data-i="2">The URL path <code>/books</code></button>
+</div><p class="exp" hidden>Before the colon is the module (file) name; after it is the variable that holds <code>FastAPI()</code>.</p></div>
+<div class="q" data-correct="1"><p class="qt">You POST a new book, then save <code>books.py</code>. The new book is gone. Why?</p><div class="opts">
+<button class="opt" type="button" data-i="0">POST doesn't really save anything</button>
+<button class="opt" type="button" data-i="1"><code>--reload</code> restarted the server, and BOOKS is a list in memory, so it was rebuilt from the code</button>
+<button class="opt" type="button" data-i="2">The browser cache cleared it</button>
+</div><p class="exp" hidden>The list only lives while the server process lives. Databases (a later station) fix this.</p></div>
+<div class="q" data-correct="2"><p class="qt">Which one is the server that actually listens on port 8000?</p><div class="opts">
+<button class="opt" type="button" data-i="0">FastAPI</button>
+<button class="opt" type="button" data-i="1">Pydantic</button>
+<button class="opt" type="button" data-i="2">Uvicorn</button>
+</div><p class="exp" hidden>FastAPI describes the app; Uvicorn runs it and handles the network.</p></div>
+<div class="q" data-correct="0"><p class="qt">Where do you go to try your endpoints with a button, including POST and DELETE?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>/docs</code></button>
+<button class="opt" type="button" data-i="1"><code>/books</code></button>
+<button class="opt" type="button" data-i="2"><code>/openapi.json</code></button>
+</div><p class="exp" hidden><code>/docs</code> is Swagger UI. <code>/openapi.json</code> is the raw description it reads.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><strong>FastAPI</strong> = the framework you write the app with. <strong>Uvicorn</strong> = the server that runs it.</li>
+<li>Always work inside a <strong>virtual environment</strong>: <code>python -m venv fastapienv</code>, then activate it.</li>
+<li><code>uvicorn books:app --reload</code> → file <code>books.py</code>, variable <code>app</code>, restart on save.</li>
+<li><code>@app.get("/books")</code> ties <strong>GET /books</strong> to the function under it; the return value becomes JSON.</li>
+<li>Open <strong>/docs</strong> to see and test every endpoint.</li>
+</ul>
+</div>

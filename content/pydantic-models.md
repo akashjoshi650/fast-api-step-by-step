@@ -1,0 +1,217 @@
+::: learn
+- Why Project 2 swaps the list of dicts for a **`Book` class**
+- How to write a class with `__init__` and make objects from it
+- What **Pydantic** is, and how a `BaseModel` checks incoming data for you
+- How `Field(...)` adds rules like minimum length and number ranges
+- What the **422** error means, and how `**book_request.model_dump()` turns a request into a `Book`
+:::
+
+::: tip I'm in the middle of this part
+This station grows as I go through Project 2. Right now it covers the `Book` class, `BaseModel` and `Field` validation. Status codes and errors get their own stations next.
+:::
+
+## 1. Why change anything?
+
+Project 1 worked, but the last station showed the weak spot: `Body()` takes **any** JSON. A typo like `"tittle"`, a missing author, a rating of `"five"`: all accepted, and the bugs show up later in a different endpoint. Project 2 fixes this in two steps:
+
+1. Describe what a book **is**, using a Python **class**.
+2. Describe what a **request** must look like, using **Pydantic**, and let FastAPI reject anything that doesn't fit, before your code even runs.
+
+The books get richer too: an `id`, a `description` and a `rating`.
+
+## 2. The Book class
+
+A **class** is a blueprint; an **object** is one thing built from it. `__init__` runs when you build an object and stores the values on it with `self.`:
+
+```python
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+class Book:
+    id: int
+    title: str
+    author: str
+    description: str
+    rating: int
+
+    def __init__(self, id, title, author, description, rating):
+        self.id = id
+        self.title = title
+        self.author = author
+        self.description = description
+        self.rating = rating
+
+
+BOOKS = [
+    Book(1, 'Computer Science Pro', 'codingwithroby', 'A very nice book!', 5),
+    Book(2, 'Be Fast with FastAPI', 'codingwithroby', 'A great book!', 5),
+    Book(3, 'Master Endpoints', 'codingwithroby', 'A awesome book!', 5),
+    Book(4, 'HP1', 'Author 1', 'Book Description', 2),
+    Book(5, 'HP2', 'Author 2', 'Book Description', 3),
+    Book(6, 'HP3', 'Author 3', 'Book Description', 1)
+]
+
+
+@app.get("/books")
+async def read_all_books():
+    return BOOKS
+```
+
+- The lines like **`id: int`** at the top are just labels for readers and editors. The real work is in `__init__`.
+- **`Book(1, 'Computer Science Pro', ...)`** calls `__init__` with those values, in order.
+- You read a value with a dot: `book.title`, not `book.get('title')` like before.
+- `GET /books` still returns nice JSON: FastAPI knows how to turn simple objects into JSON.
+
+::: analogy Think of it like an Aadhaar form
+The **class** is the blank form: it lists the boxes (name, date of birth, address). Each filled-in form is an **object**. Every form has the same boxes, so whoever reads them always knows where the name is. A dict is like a blank sheet of paper: people can write anything, anywhere.
+:::
+
+## 3. Pydantic and BaseModel
+
+**Pydantic** is a library (FastAPI installs it for you) that checks data against a description. You describe the shape by making a class that **inherits from `BaseModel`** and listing the fields with types. No `__init__` needed: Pydantic writes it.
+
+```python
+from pydantic import BaseModel
+
+
+class BookRequest(BaseModel):
+    id: int
+    title: str
+    author: str
+    description: str
+    rating: int
+```
+
+Now use it as the type of the argument. FastAPI sees a `BaseModel` and knows it comes from the **body**, so you don't need `Body()` any more:
+
+```python
+@app.post("/create-book")
+async def create_book(book_request: BookRequest):
+    new_book = Book(**book_request.model_dump())
+    BOOKS.append(new_book)
+```
+
+What happens on every request:
+
+1. FastAPI reads the JSON body.
+2. Pydantic checks it against `BookRequest`: every field there? Right types? It even converts safe cases, like `"5"` → `5`.
+3. If something's wrong, FastAPI answers **422** with a list of the problems, and **your function never runs**.
+4. If all is fine, `book_request` is a `BookRequest` object with clean data.
+
+## 4. Turning the request into a Book
+
+```python
+new_book = Book(**book_request.model_dump())
+```
+
+Read it from the inside out:
+
+- **`book_request.model_dump()`** turns the Pydantic object into a plain dict: `{'id': 7, 'title': 'New', ...}`. (Older Pydantic v1 code calls this `.dict()`; you'll see both in tutorials. In Pydantic v2, use `model_dump()`.)
+- **`**`** unpacks the dict into **keyword arguments**, so the line means `Book(id=7, title='New', author=..., description=..., rating=...)`.
+- That calls `Book.__init__`, and we get a real `Book` object to store.
+
+::: key Why two classes?
+`Book` is how we **store** a book inside the app. `BookRequest` is the **rules for incoming data**. Keeping them separate means the rules for what a client may send can differ from what we keep, for example the client shouldn't choose the `id` (next section).
+:::
+
+## 5. Field: adding rules
+
+Types alone allow an empty title or a rating of 500. **`Field`** adds limits:
+
+```python
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class BookRequest(BaseModel):
+    id: Optional[int] = Field(description='ID is not needed on create', default=None)
+    title: str = Field(min_length=3)
+    author: str = Field(min_length=1)
+    description: str = Field(min_length=1, max_length=100)
+    rating: int = Field(gt=0, lt=6)
+```
+
+| Rule | Means |
+|---|---|
+| `min_length=3` / `max_length=100` | the text must be at least 3 / at most 100 characters |
+| `gt=0` / `lt=6` | number **g**reater **t**han 0 and **l**ess **t**han 6, so 1 to 5 |
+| `ge` / `le` | greater-or-equal / less-or-equal |
+| `Optional[int] = Field(default=None)` | the field may be left out; it's then `None` |
+
+Try breaking the rules. This runs the same checks Pydantic does and shows the response FastAPI would send:
+
+[[demo:pydantic]]
+
+## 6. Reading a 422 error
+
+Send a title that's too short and FastAPI answers **422 Unprocessable Entity**:
+
+```json
+{
+  "detail": [
+    {
+      "type": "string_too_short",
+      "loc": ["body", "title"],
+      "msg": "String should have at least 3 characters",
+      "input": "Hi",
+      "ctx": {"min_length": 3}
+    }
+  ]
+}
+```
+
+- **`loc`**: *where* the problem is: in the body, field `title`.
+- **`msg`**: what's wrong, in plain English.
+- **`input`**: what you actually sent.
+- If several fields are wrong, you get one entry per problem, all at once.
+
+## 7. Letting the server choose the id
+
+The client shouldn't pick an `id` (two clients could pick the same one). So `id` is optional in the request, and the server sets it to the last book's id + 1:
+
+```python
+@app.post("/create-book")
+async def create_book(book_request: BookRequest):
+    new_book = Book(**book_request.model_dump())
+    BOOKS.append(find_book_id(new_book))
+
+
+def find_book_id(book: Book):
+    book.id = 1 if len(BOOKS) == 0 else BOOKS[-1].id + 1
+    return book
+```
+
+**`BOOKS[-1]`** is the last item in the list. The one-line `if` reads: *if the list is empty, use 1, otherwise last id + 1*.
+
+::: quiz
+? Where does FastAPI read a `BaseModel` argument like `book_request: BookRequest` from?
+- The query string
++ The request body
+- The path
+> Pydantic models are read from the JSON body. You don't need `Body()` for them.
+? A request sends `"rating": 9` and the model has `rating: int = Field(gt=0, lt=6)`. What happens?
+- The book is saved with rating 9
+- The rating is changed to 5
++ FastAPI answers 422 and the function never runs
+> Validation happens before your code. The 422 response lists what's wrong.
+? What does `Book(**book_request.model_dump())` do?
++ Turns the request into a dict, then passes each key as a named argument to `Book`
+- Multiplies the book by two
+- Saves the book to the database
+> `model_dump()` → dict, `**` → keyword arguments, `Book(...)` → a new Book object.
+? In Pydantic v2, which method turns a model into a dict?
+- `.dict()`
++ `.model_dump()`
+- `.to_json()`
+> `.dict()` is the old v1 name. It still appears in older tutorials.
+:::
+
+::: remember
+- A **class** is a blueprint; `__init__` fills in each object. Read values with `book.title`.
+- A **Pydantic `BaseModel`** describes the request; FastAPI checks every body against it.
+- Bad data gets a **422** with `loc` and `msg` for every problem, and your function doesn't run.
+- `Field(min_length=..., max_length=..., gt=..., lt=...)` adds rules on top of types.
+- `Book(**request.model_dump())` turns a request model into a stored object.
+:::
