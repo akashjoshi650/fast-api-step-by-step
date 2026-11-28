@@ -6,6 +6,7 @@
 <li>What <strong>Pydantic</strong> is, and how a <code>BaseModel</code> checks incoming data for you</li>
 <li>How <code>Field(...)</code> adds rules like minimum length and number ranges</li>
 <li>What the <strong>422</strong> error means, and how <code>**book_request.model_dump()</code> turns a request into a <code>Book</code></li>
+<li>How <code>model_config</code> puts a ready-made example request in <strong>/docs</strong></li>
 </ul>
 </div>
 <div class="box tip">
@@ -184,6 +185,47 @@
 </code></pre></div>
 
 <p><strong><code>BOOKS[-1]</code></strong> is the last item in the list. The one-line <code>if</code> reads: <em>if the list is empty, use 1, otherwise last id + 1</em>.</p>
+<h2 id="pydantic-models--8-a-ready-made-example-in-docs">8. A ready-made example in /docs</h2>
+<p>Open <code>/docs</code>, expand <strong>POST /create-book</strong> and press <strong>Try it out</strong>. By default the request body box is filled with made-up placeholder values, like <code>"string"</code> for every text field. They tell you the types, but not what a real book looks like.</p>
+<p>You can give Swagger a better example by adding <strong><code>model_config</code></strong> inside <code>BookRequest</code>:</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">BookRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s1">'ID is not needed on create'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">rating</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+    <span class="n">published_date</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">1999</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">2031</span><span class="p">)</span>
+
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"json_schema_extra"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"example"</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s2">"title"</span><span class="p">:</span> <span class="s2">"A new book"</span><span class="p">,</span>
+                <span class="s2">"author"</span><span class="p">:</span> <span class="s2">"codingwithroby"</span><span class="p">,</span>
+                <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"A new description of a book"</span><span class="p">,</span>
+                <span class="s2">"rating"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span>
+                <span class="s1">'published_date'</span><span class="p">:</span> <span class="mi">2029</span>
+            <span class="p">}</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>model_config</code></strong> is a dictionary of settings for this one Pydantic model. It sits <strong>inside</strong> the class, at the same indentation as the fields.</li>
+<li><strong><code>json_schema_extra</code></strong> means <em>"add this extra information to the model's JSON schema"</em>. The <strong>JSON schema</strong> is the description of the model that FastAPI puts into <code>/openapi.json</code>, and <code>/docs</code> is built from that.</li>
+<li><strong><code>"example": {...}</code></strong> is the body Swagger shows, and pre-fills when you press <strong>Try it out</strong>. Notice there's <strong>no <code>id</code></strong>: the server sets it, so the example doesn't suggest sending one.</li>
+</ul>
+<div class="box key">
+<p class="box-t">The example is only for the docs</p>
+<p><code>model_config</code> doesn't change validation at all. The <code>Field</code> rules still decide what's accepted. If the example breaks a rule (say <code>'published_date': 2040</code>), <code>/docs</code> will still show it, and the request will still get a 422. Keep the example valid so whoever uses your API can press <strong>Execute</strong> and see it work.</p>
+</div>
+<div class="box warn">
+<p class="box-t">The example and the model must match</p>
+<p>The example has a <code>published_date</code>, so the model needs that field too (and <code>Book.__init__</code> needs a <code>published_date</code> argument, or <code>Book(**book_request.model_dump())</code> fails with <em>unexpected keyword argument</em>). If you add a field to the example but not to the model, Pydantic quietly ignores it when the request comes in.</p>
+</div>
+<div class="box tip">
+<p class="box-t">Older code</p>
+<p>In Pydantic v1 tutorials you'll see the same thing written as an inner class: <code>class Config:</code> with <code>schema_extra = {...}</code> inside. In Pydantic v2, use <code>model_config = {...}</code> with <code>json_schema_extra</code>.</p>
+</div>
 <div class="quiz"><p class="quiz-h">Quick quiz</p>
 <div class="q" data-correct="1"><p class="qt">Where does FastAPI read a <code>BaseModel</code> argument like <code>book_request: BookRequest</code> from?</p><div class="opts">
 <button class="opt" type="button" data-i="0">The query string</button>
@@ -205,6 +247,11 @@
 <button class="opt" type="button" data-i="1"><code>.model_dump()</code></button>
 <button class="opt" type="button" data-i="2"><code>.to_json()</code></button>
 </div><p class="exp" hidden><code>.dict()</code> is the old v1 name. It still appears in older tutorials.</p></div>
+<div class="q" data-correct="1"><p class="qt">What does <code>model_config = {"json_schema_extra": {"example": {...}}}</code> change?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It adds new validation rules to the model</button>
+<button class="opt" type="button" data-i="1">It only adds an example request to the docs at /docs</button>
+<button class="opt" type="button" data-i="2">It sets default values for missing fields</button>
+</div><p class="exp" hidden>It's extra information for the JSON schema, so Swagger can show and pre-fill a realistic body. Validation still comes from the types and <code>Field</code> rules.</p></div>
 </div>
 <div class="box remember">
 <p class="box-t">Remember</p>
@@ -214,5 +261,6 @@
 <li>Bad data gets a <strong>422</strong> with <code>loc</code> and <code>msg</code> for every problem, and your function doesn't run.</li>
 <li><code>Field(min_length=..., max_length=..., gt=..., lt=...)</code> adds rules on top of types.</li>
 <li><code>Book(**request.model_dump())</code> turns a request model into a stored object.</li>
+<li><code>model_config = {"json_schema_extra": {"example": {...}}}</code> puts a valid example body in <strong>/docs</strong>; it doesn't change validation.</li>
 </ul>
 </div>

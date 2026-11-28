@@ -1,5 +1,5 @@
 // Service worker: caches the whole guide so it works offline.
-const CACHE = "fastapi-stations-27a98d74bf";
+const CACHE = "fastapi-stations-937d27e75e";
 const FILES = [
   "./",
   "app.js",

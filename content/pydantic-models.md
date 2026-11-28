@@ -4,6 +4,7 @@
 - What **Pydantic** is, and how a `BaseModel` checks incoming data for you
 - How `Field(...)` adds rules like minimum length and number ranges
 - What the **422** error means, and how `**book_request.model_dump()` turns a request into a `Book`
+- How `model_config` puts a ready-made example request in **/docs**
 :::
 
 ::: tip I'm in the middle of this part
@@ -185,6 +186,50 @@ def find_book_id(book: Book):
 
 **`BOOKS[-1]`** is the last item in the list. The one-line `if` reads: *if the list is empty, use 1, otherwise last id + 1*.
 
+## 8. A ready-made example in /docs
+
+Open `/docs`, expand **POST /create-book** and press **Try it out**. By default the request body box is filled with made-up placeholder values, like `"string"` for every text field. They tell you the types, but not what a real book looks like.
+
+You can give Swagger a better example by adding **`model_config`** inside `BookRequest`:
+
+```python
+class BookRequest(BaseModel):
+    id: Optional[int] = Field(description='ID is not needed on create', default=None)
+    title: str = Field(min_length=3)
+    author: str = Field(min_length=1)
+    description: str = Field(min_length=1, max_length=100)
+    rating: int = Field(gt=0, lt=6)
+    published_date: int = Field(gt=1999, lt=2031)
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "title": "A new book",
+                "author": "codingwithroby",
+                "description": "A new description of a book",
+                "rating": 5,
+                'published_date': 2029
+            }
+        }
+    }
+```
+
+- **`model_config`** is a dictionary of settings for this one Pydantic model. It sits **inside** the class, at the same indentation as the fields.
+- **`json_schema_extra`** means *"add this extra information to the model's JSON schema"*. The **JSON schema** is the description of the model that FastAPI puts into `/openapi.json`, and `/docs` is built from that.
+- **`"example": {...}`** is the body Swagger shows, and pre-fills when you press **Try it out**. Notice there's **no `id`**: the server sets it, so the example doesn't suggest sending one.
+
+::: key The example is only for the docs
+`model_config` doesn't change validation at all. The `Field` rules still decide what's accepted. If the example breaks a rule (say `'published_date': 2040`), `/docs` will still show it, and the request will still get a 422. Keep the example valid so whoever uses your API can press **Execute** and see it work.
+:::
+
+::: warn The example and the model must match
+The example has a `published_date`, so the model needs that field too (and `Book.__init__` needs a `published_date` argument, or `Book(**book_request.model_dump())` fails with *unexpected keyword argument*). If you add a field to the example but not to the model, Pydantic quietly ignores it when the request comes in.
+:::
+
+::: tip Older code
+In Pydantic v1 tutorials you'll see the same thing written as an inner class: `class Config:` with `schema_extra = {...}` inside. In Pydantic v2, use `model_config = {...}` with `json_schema_extra`.
+:::
+
 ::: quiz
 ? Where does FastAPI read a `BaseModel` argument like `book_request: BookRequest` from?
 - The query string
@@ -206,6 +251,11 @@ def find_book_id(book: Book):
 + `.model_dump()`
 - `.to_json()`
 > `.dict()` is the old v1 name. It still appears in older tutorials.
+? What does `model_config = {"json_schema_extra": {"example": {...}}}` change?
+- It adds new validation rules to the model
++ It only adds an example request to the docs at /docs
+- It sets default values for missing fields
+> It's extra information for the JSON schema, so Swagger can show and pre-fill a realistic body. Validation still comes from the types and `Field` rules.
 :::
 
 ::: remember
@@ -214,4 +264,5 @@ def find_book_id(book: Book):
 - Bad data gets a **422** with `loc` and `msg` for every problem, and your function doesn't run.
 - `Field(min_length=..., max_length=..., gt=..., lt=...)` adds rules on top of types.
 - `Book(**request.model_dump())` turns a request model into a stored object.
+- `model_config = {"json_schema_extra": {"example": {...}}}` puts a valid example body in **/docs**; it doesn't change validation.
 :::
