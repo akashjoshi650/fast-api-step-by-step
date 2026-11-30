@@ -2,7 +2,7 @@
   "name": "FastAPI, Station by Station",
   "short_name": "FastAPI Stations",
   "description": "Beginner-friendly FastAPI notes that grow as I learn, with live demos and quizzes.",
-  "id": "./",
+  "id": "/fast-api-step-by-step/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
