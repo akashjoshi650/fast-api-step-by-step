@@ -61,7 +61,70 @@
 <p>The route is <code>/books/publish/</code> <strong>with</strong> a trailing slash. Send <code>/books/publish?published_date=2030</code> (no slash) and it doesn't match that route. It matches <code>/books/{book_id}</code> instead, with <code>book_id = "publish"</code>, and you get a 422: <em>Input should be a valid integer</em>. The error looks like it's about the year, but it's about the <strong>path</strong>. Try it in the demo below (<strong>Forgot the /</strong>).</p>
 <p>Two ways out: always type the slash, or write the route as <code>/books/publish</code> (no slash) and put it <strong>above</strong> <code>/books/{book_id}</code>, so the fixed path is checked first, like the <code>/books/mybook</code> example in Project 1.</p>
 </div>
-<h2 id="param-validation--4-try-every-check">4. Try every check</h2>
+<h2 id="param-validation--4-path-vs-query-parameters-side-by-side">4. Path vs query parameters, side by side</h2>
+<h3>Path parameters: <code>/books/3</code></h3>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'/books/</span><span class="si">{book_id}</span><span class="s1">'</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+</code></pre></div>
+
+<ul>
+<li>The value is <strong>part of the route</strong>: it fills the <code>{book_id}</code> slot.</li>
+<li>It's <strong>always required</strong>. Without it, the URL is a different path.</li>
+<li>Use it to <strong>point at one specific item</strong>: "book number 3".</li>
+<li>The slot can match <strong>any text</strong>, so <code>/books/published_date</code> matched this route too. That's what caused an earlier 422 of mine: FastAPI tried to turn <code>"published_date"</code> into an integer <code>book_id</code>.</li>
+<li>To validate it, use <strong><code>Path(...)</code></strong>, like <code>gt=0</code>.</li>
+</ul>
+<h3>Query parameters: <code>/books/?rating=5</code></h3>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'/books/'</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book_by_rating</span><span class="p">(</span><span class="n">rating</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+</code></pre></div>
+
+<ul>
+<li>The value comes <strong>after the <code>?</code></strong>. To send several, join them with <code>&amp;</code>, e.g. <code>?rating=5&amp;published_date=2029</code>.</li>
+<li>FastAPI's rule: <strong>a function argument that isn't in the <code>{}</code> of the path becomes a query parameter.</strong></li>
+<li>It's <strong>required unless you give it a default</strong>. <code>rating: int = 3</code> or <code>rating: Optional[int] = None</code> makes it optional.</li>
+<li>Use it to <strong>filter, sort or search</strong> a collection: "books with rating 5".</li>
+<li>It plays <strong>no part in choosing the route</strong>. That's why two <code>GET /books/</code> endpoints clashed when I had both: FastAPI can't tell them apart by <code>?rating=</code> versus <code>?published_date=</code>. It always runs the first one, which then complains that <code>rating</code> is missing. (That's why the published-date filter lives at its own path, <code>/books/publish/</code>.)</li>
+<li>To validate it, use <strong><code>Query(...)</code></strong>, e.g. <code>rating: int = Query(gt=0, lt=6)</code>.</li>
+</ul>
+<h3>Quick rule of thumb</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Path</th>
+<th>Query</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>URL</strong></td>
+<td><code>/books/3</code></td>
+<td><code>/books/?rating=5</code></td>
+</tr>
+<tr>
+<td><strong>Purpose</strong></td>
+<td>identify a resource</td>
+<td>filter or modify a result</td>
+</tr>
+<tr>
+<td><strong>Required?</strong></td>
+<td>always</td>
+<td>only if no default</td>
+</tr>
+<tr>
+<td><strong>Validation</strong></td>
+<td><code>Path()</code></td>
+<td><code>Query()</code></td>
+</tr>
+<tr>
+<td><strong>Affects route matching?</strong></td>
+<td>yes</td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<h2 id="param-validation--5-try-every-check">5. Try every check</h2>
 <div class="demo" data-demo="books2validate"></div>
 <p>Look at the difference between the two kinds of failure:</p>
 <table>
@@ -85,7 +148,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="param-validation--5-the-imports-for-this-part">5. The imports for this part</h2>
+<h2 id="param-validation--6-the-imports-for-this-part">6. The imports for this part</h2>
 <div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Path</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Body</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
@@ -99,6 +162,11 @@
 <button class="opt" type="button" data-i="1">Anything that isn't a whole number greater than 0, like <code>abc</code>, <code>0</code> or <code>-1</code></button>
 <button class="opt" type="button" data-i="2">Nothing; it just adds documentation</button>
 </div><p class="exp" hidden>The <code>int</code> type rejects text, and <code>gt=0</code> rejects 0 and negatives. Both give a 422 before your function runs.</p></div>
+<div class="q" data-correct="1"><p class="qt">You have two endpoints, both <code>@app.get("/books/")</code>: one takes <code>rating</code>, the other <code>published_date</code>. What does <code>/books/?published_date=2029</code> do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">FastAPI picks the one whose query parameter matches</button>
+<button class="opt" type="button" data-i="1">It runs the first one, which fails with 422 because <code>rating</code> is missing</button>
+<button class="opt" type="button" data-i="2">It runs both and merges the results</button>
+</div><p class="exp" hidden>Query parameters play no part in choosing the route. Give each filter its own path, like <code>/books/publish/</code>.</p></div>
 <div class="q" data-correct="2"><p class="qt">Which one do you use to add rules to a query parameter?</p><div class="opts">
 <button class="opt" type="button" data-i="0"><code>Field()</code></button>
 <button class="opt" type="button" data-i="1"><code>Path()</code></button>
@@ -121,7 +189,8 @@
 <li>Use <strong>ids</strong> to point at one item; they're unique and easy to compare.</li>
 <li><code>Path(gt=0)</code> = rules for a <strong>path</strong> parameter; <code>Query(gt=0, lt=6)</code> = rules for a <strong>query</strong> parameter; <code>Field</code> = rules for <strong>body</strong> fields.</li>
 <li>Wrong type or broken rule → <strong>422</strong> from FastAPI, before your code runs.</li>
-<li>A query parameter without a default value is <strong>required</strong>.</li>
+<li>A query parameter without a default value is <strong>required</strong>; <code>= None</code> or <code>= 3</code> makes it optional.</li>
+<li>Path parameters <strong>choose the route</strong>; query parameters <strong>don't</strong>. Two routes with the same path can't be told apart by their query parameters.</li>
 <li>Watch trailing slashes: <code>/books/publish</code> can be caught by <code>/books/{book_id}</code>.</li>
 </ul>
 </div>

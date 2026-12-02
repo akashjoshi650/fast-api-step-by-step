@@ -70,7 +70,46 @@ The route is `/books/publish/` **with** a trailing slash. Send `/books/publish?p
 Two ways out: always type the slash, or write the route as `/books/publish` (no slash) and put it **above** `/books/{book_id}`, so the fixed path is checked first, like the `/books/mybook` example in Project 1.
 :::
 
-## 4. Try every check
+## 4. Path vs query parameters, side by side
+
+### Path parameters: `/books/3`
+
+```python
+@app.get('/books/{book_id}')
+async def read_book(book_id: int = Path(gt=0)):
+```
+
+- The value is **part of the route**: it fills the `{book_id}` slot.
+- It's **always required**. Without it, the URL is a different path.
+- Use it to **point at one specific item**: "book number 3".
+- The slot can match **any text**, so `/books/published_date` matched this route too. That's what caused an earlier 422 of mine: FastAPI tried to turn `"published_date"` into an integer `book_id`.
+- To validate it, use **`Path(...)`**, like `gt=0`.
+
+### Query parameters: `/books/?rating=5`
+
+```python
+@app.get('/books/')
+async def read_book_by_rating(rating: int):
+```
+
+- The value comes **after the `?`**. To send several, join them with `&`, e.g. `?rating=5&published_date=2029`.
+- FastAPI's rule: **a function argument that isn't in the `{}` of the path becomes a query parameter.**
+- It's **required unless you give it a default**. `rating: int = 3` or `rating: Optional[int] = None` makes it optional.
+- Use it to **filter, sort or search** a collection: "books with rating 5".
+- It plays **no part in choosing the route**. That's why two `GET /books/` endpoints clashed when I had both: FastAPI can't tell them apart by `?rating=` versus `?published_date=`. It always runs the first one, which then complains that `rating` is missing. (That's why the published-date filter lives at its own path, `/books/publish/`.)
+- To validate it, use **`Query(...)`**, e.g. `rating: int = Query(gt=0, lt=6)`.
+
+### Quick rule of thumb
+
+| | Path | Query |
+|---|---|---|
+| **URL** | `/books/3` | `/books/?rating=5` |
+| **Purpose** | identify a resource | filter or modify a result |
+| **Required?** | always | only if no default |
+| **Validation** | `Path()` | `Query()` |
+| **Affects route matching?** | yes | no |
+
+## 5. Try every check
 
 [[demo:books2validate]]
 
@@ -81,7 +120,7 @@ Look at the difference between the two kinds of failure:
 | `/books/0`, `/books/abc`, `?book_rating=7`, no rating | **FastAPI**, before your function runs | **422** |
 | `/books/99` | **your code**: the loop finds nothing | **404** (see the next station) |
 
-## 5. The imports for this part
+## 6. The imports for this part
 
 ```python
 from typing import Optional
@@ -98,6 +137,11 @@ from starlette import status
 + Anything that isn't a whole number greater than 0, like `abc`, `0` or `-1`
 - Nothing; it just adds documentation
 > The `int` type rejects text, and `gt=0` rejects 0 and negatives. Both give a 422 before your function runs.
+? You have two endpoints, both `@app.get("/books/")`: one takes `rating`, the other `published_date`. What does `/books/?published_date=2029` do?
+- FastAPI picks the one whose query parameter matches
++ It runs the first one, which fails with 422 because `rating` is missing
+- It runs both and merges the results
+> Query parameters play no part in choosing the route. Give each filter its own path, like `/books/publish/`.
 ? Which one do you use to add rules to a query parameter?
 - `Field()`
 - `Path()`
@@ -119,6 +163,7 @@ from starlette import status
 - Use **ids** to point at one item; they're unique and easy to compare.
 - `Path(gt=0)` = rules for a **path** parameter; `Query(gt=0, lt=6)` = rules for a **query** parameter; `Field` = rules for **body** fields.
 - Wrong type or broken rule → **422** from FastAPI, before your code runs.
-- A query parameter without a default value is **required**.
+- A query parameter without a default value is **required**; `= None` or `= 3` makes it optional.
+- Path parameters **choose the route**; query parameters **don't**. Two routes with the same path can't be told apart by their query parameters.
 - Watch trailing slashes: `/books/publish` can be caught by `/books/{book_id}`.
 :::
