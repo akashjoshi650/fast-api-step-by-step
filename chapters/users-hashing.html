@@ -1,0 +1,192 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What <strong>authentication</strong> and <strong>authorization</strong> mean, and how they differ</li>
+<li>The <code>Users</code> table and the <code>CreateUserRequest</code> model</li>
+<li>Why passwords are <strong>never stored</strong>, only <strong>hashes</strong>, and what a <strong>salt</strong> is</li>
+<li>How <code>passlib</code> + <code>bcrypt</code> hash and check passwords</li>
+<li>The sign-up endpoint <code>POST /auth/</code> and the <code>authenticate_user</code> helper</li>
+</ul>
+</div>
+<p>The Todo app needs <strong>users</strong>, so that each person sees only their own todos. This station covers sign-up and safe password storage; the next one covers logging in.</p>
+<h2 id="users-hashing--1-authentication-vs-authorization">1. Authentication vs authorization</h2>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>Question it answers</th>
+<th>In the Todo app</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Authentication</strong> (authN)</td>
+<td><strong>Who are you?</strong></td>
+<td>username + password → a token</td>
+</tr>
+<tr>
+<td><strong>Authorization</strong> (authZ)</td>
+<td><strong>What are you allowed to do?</strong></td>
+<td>you can only touch <em>your</em> todos; only <code>admin</code> can see everyone's</td>
+</tr>
+</tbody>
+</table>
+<div class="box analogy">
+<p class="box-t">Think of it like an office building</p>
+<p>Showing your ID card at the gate is <strong>authentication</strong>: the guard now knows who you are. Whether your card opens the server room is <strong>authorization</strong>: knowing who you are doesn't mean you're allowed everywhere.</p>
+</div>
+<h2 id="users-hashing--2-the-users-table">2. The Users table</h2>
+<p>From <code>models.py</code> (previous stations):</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Users</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s1">'users'</span>
+
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">email</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">username</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">last_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">hashed_password</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">is_active</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Boolean</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Note the column is <strong><code>hashed_password</code></strong>, not <code>password</code>. <code>role</code> holds a word like <code>"user"</code> or <code>"admin"</code>; later stations use it for authorization.</p>
+<h2 id="users-hashing--3-never-store-a-password-store-a-hash">3. Never store a password: store a hash</h2>
+<p>If the database ever leaks (it happens to big companies), plain passwords would let attackers log in as everyone, and into their other accounts, since people reuse passwords.</p>
+<p>A <strong>hash function</strong> turns a password into a fixed-looking scrambled string. It's <strong>one-way</strong>: easy to go from password → hash, practically impossible to go back.</p>
+<ul>
+<li>At <strong>sign-up</strong>, store <code>hash(password)</code>.</li>
+<li>At <strong>login</strong>, hash what they typed and compare with the stored hash.</li>
+</ul>
+<p><strong>bcrypt</strong> is a hash made for passwords:</p>
+<ul>
+<li>It adds a random <strong>salt</strong> (extra random characters) before hashing, so two people with the same password get <strong>different</strong> hashes, and precomputed "rainbow tables" are useless.</li>
+<li>It's deliberately <strong>slow</strong> (the <strong>cost</strong> factor, 12 by default in passlib), so guessing billions of passwords takes far too long.</li>
+<li>The salt and cost are stored <strong>inside</strong> the hash string, so checking needs nothing else:</li>
+</ul>
+<div class="hl"><pre><span></span><code>$2b$12$Kx8ZJ3fQf1x0p3Q2tHk6XO8gq6c0Zb4m9eYz2wG0r1L3n5p7s9u1W
+ │   │  └──────── salt (22 chars) ───────┘└──── hash (31 chars) ────┘
+ │   └ cost: 2^12 rounds
+ └ bcrypt version
+</code></pre></div>
+
+<p>This runs <strong>real bcrypt</strong> in your browser. Hash the same password twice, then check a login:</p>
+<div class="demo" data-demo="bcrypt"></div>
+<h2 id="users-hashing--4-passlib-bcrypt-in-code">4. passlib + bcrypt in code</h2>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>passlib<span class="w"> </span><span class="nv">bcrypt</span><span class="o">==</span><span class="m">4</span>.0.1
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">passlib.context</span><span class="w"> </span><span class="kn">import</span> <span class="n">CryptContext</span>
+
+<span class="n">bcrypt_context</span> <span class="o">=</span> <span class="n">CryptContext</span><span class="p">(</span><span class="n">schemes</span><span class="o">=</span><span class="p">[</span><span class="s1">'bcrypt'</span><span class="p">],</span> <span class="n">deprecated</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">)</span>
+
+<span class="n">hashed</span> <span class="o">=</span> <span class="n">bcrypt_context</span><span class="o">.</span><span class="n">hash</span><span class="p">(</span><span class="s1">'secret123'</span><span class="p">)</span>          <span class="c1"># at sign-up</span>
+<span class="n">ok</span> <span class="o">=</span> <span class="n">bcrypt_context</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="s1">'secret123'</span><span class="p">,</span> <span class="n">hashed</span><span class="p">)</span>    <span class="c1"># at login → True / False</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>CryptContext(schemes=['bcrypt'])</code></strong>: "use bcrypt for hashing".</li>
+<li><strong><code>deprecated='auto'</code></strong>: if you later add a newer scheme, old hashes are flagged so they can be upgraded.</li>
+<li><strong><code>.hash(...)</code></strong> makes a new salted hash every time. <strong><code>.verify(plain, hashed)</code></strong> reads the salt and cost out of the stored hash, hashes the plain password the same way, and compares.</li>
+</ul>
+<div class="box warn">
+<p class="box-t">Common error: module &#x27;bcrypt&#x27; has no attribute &#x27;__about__&#x27;</p>
+<p><code>passlib</code> hasn't been updated for newer <code>bcrypt</code> versions, and it prints this error (or a warning) with bcrypt 4.1+. That's why the course's <code>requirements.txt</code> pins <strong><code>bcrypt==4.0.1</code></strong>. If you see it, run <code>pip install bcrypt==4.0.1</code>.</p>
+</div>
+<h2 id="users-hashing--5-the-sign-up-endpoint">5. The sign-up endpoint</h2>
+<p>In <code>routers/auth.py</code>:</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">CreateUserRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">first_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">last_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">role</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_user</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span>
+                      <span class="n">create_user_request</span><span class="p">:</span> <span class="n">CreateUserRequest</span><span class="p">):</span>
+    <span class="n">create_user_model</span> <span class="o">=</span> <span class="n">Users</span><span class="p">(</span>
+        <span class="n">email</span><span class="o">=</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">email</span><span class="p">,</span>
+        <span class="n">username</span><span class="o">=</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">username</span><span class="p">,</span>
+        <span class="n">first_name</span><span class="o">=</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">first_name</span><span class="p">,</span>
+        <span class="n">last_name</span><span class="o">=</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">last_name</span><span class="p">,</span>
+        <span class="n">role</span><span class="o">=</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">role</span><span class="p">,</span>
+        <span class="n">hashed_password</span><span class="o">=</span><span class="n">bcrypt_context</span><span class="o">.</span><span class="n">hash</span><span class="p">(</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">password</span><span class="p">),</span>
+        <span class="n">is_active</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">create_user_model</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li>The request has <strong><code>password</code></strong>, but the model gets <strong><code>hashed_password</code></strong>: that's why we can't do <code>Users(**create_user_request.model_dump())</code> here. Each field is copied by hand, and the password is hashed on the way.</li>
+<li><code>POST /auth/</code> with the body below creates a user:</li>
+</ul>
+<div class="hl"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"username"</span><span class="p">:</span><span class="w"> </span><span class="s2">"akash"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"email"</span><span class="p">:</span><span class="w"> </span><span class="s2">"akash@mail.com"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"first_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Akash"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"last_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Joshi"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"password"</span><span class="p">:</span><span class="w"> </span><span class="s2">"secret123"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"admin"</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<div class="box tip">
+<p class="box-t">Two things a real app would change</p>
+<ol>
+<li><strong>Don't let the client choose <code>role</code>.</strong> Here anyone can sign up as <code>"admin"</code>, which is fine for learning, but in production everyone signs up as <code>"user"</code> and an existing admin promotes people.</li>
+<li><strong>Validate the email</strong> with Pydantic's <code>EmailStr</code> (<code>pip install "pydantic[email]"</code>) and add <code>Field(min_length=...)</code> to the password.</li>
+</ol>
+</div>
+<h2 id="users-hashing--6-checking-a-username-and-password-authenticate-user">6. Checking a username and password: authenticate_user</h2>
+<div class="hl"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">authenticate_user</span><span class="p">(</span><span class="n">username</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">db</span><span class="p">):</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Users</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Users</span><span class="o">.</span><span class="n">username</span> <span class="o">==</span> <span class="n">username</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">user</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">bcrypt_context</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">password</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">hashed_password</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">return</span> <span class="n">user</span>
+</code></pre></div>
+
+<ol>
+<li>Find the user by username. None → <code>False</code>.</li>
+<li>Verify the typed password against the stored hash. Wrong → <code>False</code>.</li>
+<li>Both fine → return the <code>Users</code> row.</li>
+</ol>
+<p>The login endpoint (next station) calls this. Note it returns the same <code>False</code> for "no such user" and "wrong password", so an attacker can't tell which usernames exist.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Authorization answers which question?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Who are you?</button>
+<button class="opt" type="button" data-i="1">What are you allowed to do?</button>
+<button class="opt" type="button" data-i="2">Is the server online?</button>
+</div><p class="exp" hidden>Authentication = identity. Authorization = permissions.</p></div>
+<div class="q" data-correct="1"><p class="qt">Two users both pick the password <code>secret123</code>. Are their bcrypt hashes the same?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Yes, same password, same hash</button>
+<button class="opt" type="button" data-i="1">No, each hash has its own random salt</button>
+<button class="opt" type="button" data-i="2">Only if they sign up on the same day</button>
+</div><p class="exp" hidden>The salt makes every hash different, even for identical passwords.</p></div>
+<div class="q" data-correct="0"><p class="qt">How does <code>bcrypt_context.verify(password, hashed)</code> know which salt to use?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The salt is stored inside the hash string itself</button>
+<button class="opt" type="button" data-i="1">It looks it up in a separate salt column</button>
+<button class="opt" type="button" data-i="2">It tries every possible salt</button>
+</div><p class="exp" hidden><code>$2b$12$&lt;salt&gt;&lt;hash&gt;</code>: cost and salt travel with the hash.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why can't <code>create_user</code> use <code>Users(**create_user_request.model_dump())</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>model_dump</code> doesn't work on users</button>
+<button class="opt" type="button" data-i="1">The request has <code>password</code> but the table has <code>hashed_password</code>, and it must be hashed first</button>
+<button class="opt" type="button" data-i="2">Users have too many fields</button>
+</div><p class="exp" hidden>The fields don't match one-to-one, and the plain password must never be stored.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><strong>Authentication</strong> = who you are; <strong>authorization</strong> = what you may do.</li>
+<li>Store <strong><code>hashed_password</code></strong>, never the password.</li>
+<li><strong>bcrypt</strong> = salted, slow, one-way. <code>bcrypt_context.hash(pw)</code> at sign-up; <code>bcrypt_context.verify(pw, hashed)</code> at login.</li>
+<li>Pin <code>bcrypt==4.0.1</code> with passlib.</li>
+<li><code>authenticate_user</code> → the user row, or <code>False</code> for a wrong username <em>or</em> password.</li>
+</ul>
+</div>

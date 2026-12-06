@@ -1,15 +1,22 @@
 // Service worker: caches the whole guide so it works offline.
-const CACHE = "fastapi-stations-907fde09b1";
+const CACHE = "fastapi-stations-a3e517cc8e";
 const FILES = [
   "./",
   "app.js",
+  "chapters/auth-jwt.html",
+  "chapters/db-crud.html",
   "chapters/fastapi-uvicorn.html",
   "chapters/get-path-query.html",
   "chapters/param-validation.html",
   "chapters/post-put-delete.html",
+  "chapters/postgres-mysql.html",
+  "chapters/protect-routes.html",
   "chapters/pydantic-models.html",
+  "chapters/routers.html",
+  "chapters/sqlalchemy.html",
   "chapters/start-here.html",
   "chapters/status-codes.html",
+  "chapters/users-hashing.html",
   "code.css",
   "demos.js",
   "fonts/figtree.woff2",
@@ -25,7 +32,11 @@ const FILES = [
   "manifest.webmanifest",
   "pwa.js",
   "search.json",
-  "style.css"
+  "style.css",
+  "vendor/bcrypt.min.js",
+  "vendor/bcryptjs-LICENSE.txt",
+  "vendor/sql-wasm-inline.js",
+  "vendor/sql.js-LICENSE.txt"
 ];
 
 self.addEventListener("install", (event) => {

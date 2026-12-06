@@ -1,0 +1,190 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>How token-based login works, step by step</li>
+<li>What <strong>OAuth2</strong> password flow is, and why the login endpoint takes a <strong>form</strong>, not JSON</li>
+<li>What a <strong>JWT</strong> is: header, payload, signature, and why it can't be faked</li>
+<li>Every line of <code>create_access_token</code> and <code>get_current_user</code></li>
+<li>How <code>OAuth2PasswordBearer</code> adds the <strong>Authorize</strong> button to /docs</li>
+</ul>
+</div>
+<p>Users can sign up. Now they need to <strong>log in once</strong> and then prove who they are on every later request, without sending their password each time. That's what a <strong>token</strong> is for.</p>
+<h2 id="auth-jwt--1-the-login-flow">1. The login flow</h2>
+<ol>
+<li>The client sends <strong>username + password</strong> to <code>POST /auth/token</code>.</li>
+<li>The server checks them (<code>authenticate_user</code>) and, if correct, creates a <strong>token</strong>: a signed string that says "this is user 1, akash, admin, valid for 20 minutes".</li>
+<li>The client stores the token and sends it with every request in a header: <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+<li>Each protected endpoint reads the token, <strong>checks the signature</strong>, and knows who's asking. No database lookup or password needed.</li>
+</ol>
+<div class="box analogy">
+<p class="box-t">Think of it like a movie ticket</p>
+<p>At the counter you pay once and show ID (username + password). You get a ticket (the token) with the show, seat and time printed and a stamp on it. At the hall door the usher doesn't ask for your ID again: they check the stamp is genuine and the time hasn't passed. You can't change "Seat F12" to "Recliner A1" with a pen, because the stamp wouldn't match.</p>
+</div>
+<h2 id="auth-jwt--2-installing-the-pieces">2. Installing the pieces</h2>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>python-jose<span class="o">[</span>cryptography<span class="o">]</span><span class="w"> </span>python-multipart
+</code></pre></div>
+
+<ul>
+<li><strong><code>python-jose</code></strong>: creates and checks JWTs (<code>from jose import jwt, JWTError</code>).</li>
+<li><strong><code>python-multipart</code></strong>: lets FastAPI read <strong>form data</strong>. The OAuth2 login form needs it; without it FastAPI refuses to start with <em>Form data requires "python-multipart" to be installed</em>.</li>
+</ul>
+<h2 id="auth-jwt--3-oauth2-and-the-login-form">3. OAuth2 and the login form</h2>
+<p><strong>OAuth2</strong> is a widely used standard for how login and tokens should work. Its simplest version, the <strong>password flow</strong>, says: the client posts <code>username</code> and <code>password</code> <strong>as a form</strong> (not JSON) to a token URL, and gets back <code>{"access_token": ..., "token_type": "bearer"}</code>.</p>
+<p>FastAPI has that form ready-made:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">OAuth2PasswordRequestForm</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Token</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">access_token</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">token_type</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/token"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">Token</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login_for_access_token</span><span class="p">(</span><span class="n">form_data</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">OAuth2PasswordRequestForm</span><span class="p">,</span> <span class="n">Depends</span><span class="p">()],</span>
+                                 <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">authenticate_user</span><span class="p">(</span><span class="n">form_data</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="n">form_data</span><span class="o">.</span><span class="n">password</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">user</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_401_UNAUTHORIZED</span><span class="p">,</span>
+                            <span class="n">detail</span><span class="o">=</span><span class="s1">'Could not validate user.'</span><span class="p">)</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">create_access_token</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">role</span><span class="p">,</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">20</span><span class="p">))</span>
+
+    <span class="k">return</span> <span class="p">{</span><span class="s1">'access_token'</span><span class="p">:</span> <span class="n">token</span><span class="p">,</span> <span class="s1">'token_type'</span><span class="p">:</span> <span class="s1">'bearer'</span><span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>Annotated[OAuth2PasswordRequestForm, Depends()]</code></strong>: FastAPI reads the form fields (<code>username</code>, <code>password</code>) into <code>form_data</code>. <code>Depends()</code> with no argument means "build this class from the request".</li>
+<li><strong><code>response_model=Token</code></strong>: the response must look like the <code>Token</code> model. FastAPI checks it and documents it.</li>
+<li>Wrong username or password → <strong>401 Unauthorized</strong>.</li>
+<li><strong><code>token_type: 'bearer'</code></strong>: "whoever bears (carries) this token gets access". That's why the header says <code>Bearer</code>.</li>
+</ul>
+<h2 id="auth-jwt--4-what-a-jwt-is">4. What a JWT is</h2>
+<p>A <strong>JWT</strong> (JSON Web Token, said "jot") is three Base64-encoded parts joined by dots:</p>
+<div class="hl"><pre><span></span><code>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTk5OTk5OTl9.3m4G…
+└───────── header ─────────────────┘ └──────────────────── payload ─────────────────────────────────────┘ └ signature ┘
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Contains</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Header</strong></td>
+<td>the algorithm: <code>{"alg": "HS256", "typ": "JWT"}</code></td>
+</tr>
+<tr>
+<td><strong>Payload</strong></td>
+<td>the <strong>claims</strong>: <code>{"sub": "akash", "id": 1, "role": "admin", "exp": 1799999999}</code></td>
+</tr>
+<tr>
+<td><strong>Signature</strong></td>
+<td><code>HMAC-SHA256(header + "." + payload, SECRET_KEY)</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Base64 is not encryption.</strong> Anyone can decode the payload and read it. <strong>Never put a password or secrets in it.</strong></li>
+<li>The <strong>signature</strong> is what makes it safe: it's computed with the <strong><code>SECRET_KEY</code></strong> that only the server knows. Change one letter of the payload and the signature no longer matches, so the server rejects it.</li>
+<li><strong><code>sub</code></strong> (subject) is the standard claim for "who this token is about". <strong><code>exp</code></strong> (expiry) is a Unix timestamp after which the token is refused.</li>
+</ul>
+<p>Make a real token, decode it, then try to cheat:</p>
+<div class="demo" data-demo="jwt"></div>
+<h2 id="auth-jwt--5-creating-the-token">5. Creating the token</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span><span class="p">,</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">jose</span><span class="w"> </span><span class="kn">import</span> <span class="n">jwt</span><span class="p">,</span> <span class="n">JWTError</span>
+
+<span class="n">SECRET_KEY</span> <span class="o">=</span> <span class="s1">'197b2c37c391bed93fe80344fe73b806947a65e36206e05a1a23c2fa12702fe3'</span>
+<span class="n">ALGORITHM</span> <span class="o">=</span> <span class="s1">'HS256'</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">create_access_token</span><span class="p">(</span><span class="n">username</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">user_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">role</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">expires_delta</span><span class="p">:</span> <span class="n">timedelta</span><span class="p">):</span>
+    <span class="n">encode</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'sub'</span><span class="p">:</span> <span class="n">username</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="n">user_id</span><span class="p">,</span> <span class="s1">'role'</span><span class="p">:</span> <span class="n">role</span><span class="p">}</span>
+    <span class="n">expires</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span> <span class="o">+</span> <span class="n">expires_delta</span>
+    <span class="n">encode</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s1">'exp'</span><span class="p">:</span> <span class="n">expires</span><span class="p">})</span>
+    <span class="k">return</span> <span class="n">jwt</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">encode</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithm</span><span class="o">=</span><span class="n">ALGORITHM</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>SECRET_KEY</code></strong>: a long random string. Make your own with <code>openssl rand -hex 32</code> (or <code>python -c "import secrets; print(secrets.token_hex(32))"</code>).</li>
+<li><strong><code>ALGORITHM = 'HS256'</code></strong>: HMAC with SHA-256: one shared secret both signs and checks.</li>
+<li><strong><code>encode</code></strong>: the payload. <code>expires</code> is now + 20 minutes; <code>jwt.encode</code> turns the datetime into a Unix timestamp.</li>
+<li><strong><code>jwt.encode(...)</code></strong> builds header + payload + signature and returns the token string.</li>
+</ul>
+<div class="box warn">
+<p class="box-t">Keep SECRET_KEY out of GitHub</p>
+<p>Anyone with the key can make a valid token for <strong>any</strong> user, including admin. In real projects, read it from an environment variable (<code>os.environ["SECRET_KEY"]</code> or a <code>.env</code> file) and never commit it.</p>
+</div>
+<h2 id="auth-jwt--6-reading-the-token-on-every-request-get-current-user">6. Reading the token on every request: get_current_user</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">OAuth2PasswordBearer</span>
+
+<span class="n">oauth2_bearer</span> <span class="o">=</span> <span class="n">OAuth2PasswordBearer</span><span class="p">(</span><span class="n">tokenUrl</span><span class="o">=</span><span class="s1">'auth/token'</span><span class="p">)</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_current_user</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">oauth2_bearer</span><span class="p">)]):</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">payload</span> <span class="o">=</span> <span class="n">jwt</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">token</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="n">ALGORITHM</span><span class="p">])</span>
+        <span class="n">username</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">payload</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'sub'</span><span class="p">)</span>
+        <span class="n">user_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">payload</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">)</span>
+        <span class="n">user_role</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">payload</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'role'</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">username</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">user_id</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_401_UNAUTHORIZED</span><span class="p">,</span>
+                                <span class="n">detail</span><span class="o">=</span><span class="s1">'Could not validate user.'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="n">username</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="n">user_id</span><span class="p">,</span> <span class="s1">'user_role'</span><span class="p">:</span> <span class="n">user_role</span><span class="p">}</span>
+    <span class="k">except</span> <span class="n">JWTError</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_401_UNAUTHORIZED</span><span class="p">,</span>
+                            <span class="n">detail</span><span class="o">=</span><span class="s1">'Could not validate user.'</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>OAuth2PasswordBearer(tokenUrl='auth/token')</code></strong> is a dependency that reads the <code>Authorization: Bearer &lt;token&gt;</code> header and returns the token string. If the header is missing, it answers <strong>401 Not authenticated</strong> itself. <code>tokenUrl</code> tells /docs where to log in.</li>
+<li><strong><code>jwt.decode(...)</code></strong> checks the signature <strong>and</strong> the <code>exp</code> time. A fake, edited or expired token raises <strong><code>JWTError</code></strong> → 401.</li>
+<li>If it's valid, we return a small dict: <code>{'username': ..., 'id': ..., 'user_role': ...}</code>. That dict is what every protected endpoint receives as <code>user</code> (next station).</li>
+</ul>
+<h2 id="auth-jwt--7-the-authorize-button-in-docs">7. The Authorize button in /docs</h2>
+<p>Because <code>get_current_user</code> uses <code>OAuth2PasswordBearer</code>, /docs shows a padlock on protected endpoints and an <strong>Authorize</strong> button at the top.</p>
+<ol>
+<li>Sign up with <code>POST /auth/</code>.</li>
+<li>Click <strong>Authorize</strong>, type the username and password, press <strong>Authorize</strong>. Swagger calls <code>/auth/token</code> for you and remembers the token.</li>
+<li>Every <strong>Try it out</strong> now sends <code>Authorization: Bearer &lt;token&gt;</code> automatically.</li>
+<li>After 20 minutes the token expires: you'll get 401s; click <strong>Logout</strong>, then <strong>Authorize</strong> again.</li>
+</ol>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Why does <code>/auth/token</code> take a form instead of a JSON body?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Forms are faster</button>
+<button class="opt" type="button" data-i="1">The OAuth2 password flow standard says username and password are sent as form fields</button>
+<button class="opt" type="button" data-i="2">JSON can't contain passwords</button>
+</div><p class="exp" hidden>That's also why <code>python-multipart</code> must be installed.</p></div>
+<div class="q" data-correct="0"><p class="qt">Can anyone read the payload of a JWT?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Yes, it's only Base64-encoded, not encrypted</button>
+<button class="opt" type="button" data-i="1">No, only the server can read it</button>
+<button class="opt" type="button" data-i="2">Only after it expires</button>
+</div><p class="exp" hidden>Never put secrets in a JWT payload. The signature stops changes, not reading.</p></div>
+<div class="q" data-correct="1"><p class="qt">Someone edits their token's payload from <code>"role": "user"</code> to <code>"role": "admin"</code>. What happens?</p><div class="opts">
+<button class="opt" type="button" data-i="0">They become admin</button>
+<button class="opt" type="button" data-i="1"><code>jwt.decode</code> finds the signature doesn't match and raises JWTError → 401</button>
+<button class="opt" type="button" data-i="2">The token still works but the role change is ignored</button>
+</div><p class="exp" hidden>The signature is computed over the payload with SECRET_KEY, which the attacker doesn't have.</p></div>
+<div class="q" data-correct="1"><p class="qt">What does <code>OAuth2PasswordBearer(tokenUrl='auth/token')</code> do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Creates the token</button>
+<button class="opt" type="button" data-i="1">Reads the Bearer token from the Authorization header, and tells /docs where to log in</button>
+<button class="opt" type="button" data-i="2">Hashes the password</button>
+</div><p class="exp" hidden>It's the dependency that pulls the token out of each request.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does the <code>exp</code> claim do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">After that time, <code>jwt.decode</code> refuses the token</button>
+<button class="opt" type="button" data-i="1">It's when the user's account expires</button>
+<button class="opt" type="button" data-i="2">Nothing, it's just information</button>
+</div><p class="exp" hidden>python-jose checks <code>exp</code> automatically when decoding.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Log in once at <code>POST /auth/token</code> (form fields) → get <code>{"access_token", "token_type": "bearer"}</code>.</li>
+<li>Send it as <code>Authorization: Bearer &lt;token&gt;</code> on every request.</li>
+<li>A <strong>JWT</strong> = header.payload.signature. Payload is readable; the <strong>signature</strong> (HS256 + SECRET_KEY) makes it tamper-proof. <code>exp</code> makes it expire.</li>
+<li><code>create_access_token</code> → <code>jwt.encode</code>. <code>get_current_user</code> → <code>jwt.decode</code>, 401 on <code>JWTError</code>.</li>
+<li><code>OAuth2PasswordBearer</code> reads the header and powers the <strong>Authorize</strong> button. Keep <code>SECRET_KEY</code> secret.</li>
+</ul>
+</div>

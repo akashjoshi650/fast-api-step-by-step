@@ -1,0 +1,199 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>How <code>user_dependency</code> protects an endpoint, and what <code>user</code> contains</li>
+<li>How <code>owner_id</code> makes sure each user only sees and changes <strong>their own</strong> todos</li>
+<li>The <strong>admin</strong> router: role checks with <code>user_role</code></li>
+<li>The <strong>users</strong> router: reading your profile and changing your password</li>
+<li>401 vs 403 vs 404, and a few things a real app would tighten</li>
+</ul>
+</div>
+<p>Everything is in place: a database, routers, users with hashed passwords and JWT login. This station connects them, so the todo endpoints know <strong>who</strong> is asking.</p>
+<h2 id="protect-routes--1-user-dependency">1. user_dependency</h2>
+<p>At the top of <code>todos.py</code>, <code>admin.py</code> and <code>users.py</code>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_current_user</span>
+
+<span class="n">db_dependency</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)]</span>
+<span class="n">user_dependency</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_current_user</span><span class="p">)]</span>
+</code></pre></div>
+
+<p>Any endpoint that has a <code>user: user_dependency</code> argument is now <strong>protected</strong>:</p>
+<ul>
+<li>No token → <code>OAuth2PasswordBearer</code> answers <strong>401 Not authenticated</strong>.</li>
+<li>Bad, edited or expired token → <code>get_current_user</code> answers <strong>401 Could not validate user.</strong></li>
+<li>Good token → <code>user</code> is the dict from the token: <code>{'username': 'akash', 'id': 1, 'user_role': 'admin'}</code>.</li>
+</ul>
+<p>So the endpoint's own code only ever runs for a logged-in user.</p>
+<div class="box key">
+<p class="box-t">Dependencies can depend on dependencies</p>
+<p><code>get_current_user</code> itself depends on <code>oauth2_bearer</code>. FastAPI resolves the whole chain: read the header → decode the token → give you <code>user</code>. You just write <code>user: user_dependency</code>.</p>
+</div>
+<h2 id="protect-routes--2-todos-that-belong-to-someone">2. Todos that belong to someone</h2>
+<p>Every todo has <code>owner_id</code>. The trick is to <strong>add <code>owner_id == user['id']</code> to every query</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todo/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_todo</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span>\
+        <span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">todo_model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">todo_model</span>
+    <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Todo not found.'</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong>Two <code>.filter(...)</code> calls</strong> mean <code>WHERE id = ? AND owner_id = ?</code>. If todo 5 belongs to someone else, the query finds nothing → <strong>404</strong>, exactly as if it didn't exist. That's deliberate: you don't even learn that todo 5 exists.</li>
+<li>The <code>\</code> at the end of a line just continues the Python statement on the next line.</li>
+</ul>
+<p>Creating a todo sets the owner <strong>from the token</strong>, never from the request body:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/todo"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_todo</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span>
+                      <span class="n">todo_request</span><span class="p">:</span> <span class="n">TodoRequest</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">Todos</span><span class="p">(</span><span class="o">**</span><span class="n">todo_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(),</span> <span class="n">owner_id</span><span class="o">=</span><span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span>
+
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">todo_model</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<p><code>Todos(**todo_request.model_dump(), owner_id=...)</code>: the request fields <strong>plus</strong> one extra keyword argument. A client can't create todos for another user, because <code>owner_id</code> isn't even in <code>TodoRequest</code>.</p>
+<p><code>update_todo</code> and <code>delete_todo</code> follow the same rule: find with <strong>both</strong> <code>Todos.id == todo_id</code> and <code>Todos.owner_id == user.get('id')</code>, 404 if nothing, then change and commit.</p>
+<div class="box tip">
+<p class="box-t">About `if user is None`</p>
+<p><code>get_current_user</code> never returns <code>None</code>: it either returns the dict or raises a 401. So these checks never trigger; they're a safety net in case <code>get_current_user</code> is changed later. Keeping them is harmless.</p>
+</div>
+<h2 id="protect-routes--3-the-admin-router">3. The admin router</h2>
+<div class="hl"><pre><span></span><code><span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s1">'/admin'</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s1">'admin'</span><span class="p">])</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todo"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'user_role'</span><span class="p">)</span> <span class="o">!=</span> <span class="s1">'admin'</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/todo/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_todo</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'user_role'</span><span class="p">)</span> <span class="o">!=</span> <span class="s1">'admin'</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">todo_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Todo not found.'</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<p>This is <strong>authorization</strong>: the user is logged in, but only <code>role == 'admin'</code> may continue. Admin queries have <strong>no <code>owner_id</code> filter</strong>, so an admin sees and can delete <strong>everyone's</strong> todos. The role comes from the token, which was signed by the server, so a user can't just claim to be admin.</p>
+<h2 id="protect-routes--4-the-users-router">4. The users router</h2>
+<div class="hl"><pre><span></span><code><span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s1">'/user'</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s1">'user'</span><span class="p">])</span>
+<span class="n">bcrypt_context</span> <span class="o">=</span> <span class="n">CryptContext</span><span class="p">(</span><span class="n">schemes</span><span class="o">=</span><span class="p">[</span><span class="s1">'bcrypt'</span><span class="p">],</span> <span class="n">deprecated</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">UserVerification</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">new_password</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'/'</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_user</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Users</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Users</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/password"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change_password</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span>
+                          <span class="n">user_verification</span><span class="p">:</span> <span class="n">UserVerification</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="n">user_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Users</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Users</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">bcrypt_context</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">user_verification</span><span class="o">.</span><span class="n">password</span><span class="p">,</span> <span class="n">user_model</span><span class="o">.</span><span class="n">hashed_password</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Error on password change'</span><span class="p">)</span>
+    <span class="n">user_model</span><span class="o">.</span><span class="n">hashed_password</span> <span class="o">=</span> <span class="n">bcrypt_context</span><span class="o">.</span><span class="n">hash</span><span class="p">(</span><span class="n">user_verification</span><span class="o">.</span><span class="n">new_password</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user_model</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>GET /user/</code></strong>: your own row, found by the id in your token.</li>
+<li><strong><code>PUT /user/password</code></strong>: you must send your <strong>current</strong> password too. Even with a stolen token, someone can't change your password without knowing it. The new password is hashed before saving.</li>
+</ul>
+<h2 id="protect-routes--5-try-the-whole-todo-app">5. Try the whole Todo app</h2>
+<p>This is a pretend copy of the finished app, with two users already signed up: <strong>akash</strong> (role <code>admin</code>) and <strong>riya</strong> (role <code>user</code>), both with password <code>secret123</code>. Log in as one, make todos, switch user, try to read the other person's todo, try the admin endpoints.</p>
+<div class="demo" data-demo="todoapp"></div>
+<h2 id="protect-routes--6-which-error-when">6. Which error when</h2>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+<th>In this app</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>401 Unauthorized</strong></td>
+<td>"I don't know who you are"</td>
+<td>no token, bad token, expired token, wrong password</td>
+</tr>
+<tr>
+<td><strong>403 Forbidden</strong></td>
+<td>"I know who you are, and you're not allowed"</td>
+<td>the standard answer for a non-admin calling <code>/admin/...</code></td>
+</tr>
+<tr>
+<td><strong>404 Not Found</strong></td>
+<td>"There's nothing here (for you)"</td>
+<td>a todo id that doesn't exist <strong>or belongs to someone else</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The course returns <strong>401</strong> for a non-admin on admin routes. It works, but <strong>403</strong> is the more correct code: the user <em>is</em> authenticated, just not authorized. Worth knowing for interviews.</p>
+<div class="box warn">
+<p class="box-t">GET /user/ returns hashed_password</p>
+<p><code>get_user</code> returns the whole <code>Users</code> row, including <code>hashed_password</code>. A hash isn't the password, but you still shouldn't send it out. The fix is a response model without it, for example <code>class UserResponse(BaseModel)</code> with <code>id</code>, <code>username</code>, <code>email</code>, <code>first_name</code>, <code>last_name</code>, <code>role</code>, and <code>@router.get('/', response_model=UserResponse)</code>.</p>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="2"><p class="qt">Riya asks for <code>GET /todo/1</code>, which belongs to Akash. What does she get?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Akash's todo</button>
+<button class="opt" type="button" data-i="1">401 Unauthorized</button>
+<button class="opt" type="button" data-i="2">404 Not Found</button>
+</div><p class="exp" hidden>The query filters by <code>owner_id == riya's id</code>, finds nothing, and raises 404.</p></div>
+<div class="q" data-correct="1"><p class="qt">Where does <code>create_todo</code> get <code>owner_id</code> from?</p><div class="opts">
+<button class="opt" type="button" data-i="0">From the request body</button>
+<button class="opt" type="button" data-i="1">From the token, via <code>user.get('id')</code></button>
+<button class="opt" type="button" data-i="2">From the database's last row</button>
+</div><p class="exp" hidden>The client can't choose it; it isn't in <code>TodoRequest</code> at all.</p></div>
+<div class="q" data-correct="1"><p class="qt">Which status code is most correct for a logged-in non-admin calling an admin-only endpoint?</p><div class="opts">
+<button class="opt" type="button" data-i="0">401</button>
+<button class="opt" type="button" data-i="1">403</button>
+<button class="opt" type="button" data-i="2">404</button>
+</div><p class="exp" hidden>403 Forbidden = known user, not allowed. (The course uses 401.)</p></div>
+<div class="q" data-correct="0"><p class="qt">Why does <code>change_password</code> ask for the current password?</p><div class="opts">
+<button class="opt" type="button" data-i="0">So a stolen token alone isn't enough to take over the account</button>
+<button class="opt" type="button" data-i="1">Because bcrypt needs two passwords</button>
+<button class="opt" type="button" data-i="2">To check the new one is different</button>
+</div><p class="exp" hidden>The token proves a session; the old password proves it's really the owner.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><code>user: user_dependency</code> protects an endpoint; <code>user</code> = <code>{'username', 'id', 'user_role'}</code> from the token.</li>
+<li>Filter <strong>every</strong> todo query by <code>Todos.owner_id == user.get('id')</code>; set <code>owner_id</code> from the token on create.</li>
+<li>Someone else's todo → <strong>404</strong>, so ids don't leak.</li>
+<li>Admin endpoints check <code>user.get('user_role') == 'admin'</code> and skip the owner filter.</li>
+<li>401 = who are you? · 403 = not allowed · 404 = not found (for you).</li>
+<li>Don't return <code>hashed_password</code>; use a response model.</li>
+</ul>
+</div>

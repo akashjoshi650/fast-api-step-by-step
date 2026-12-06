@@ -1,0 +1,287 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>Why Project 3 moves from a Python list to a real <strong>database</strong></li>
+<li>What a database, a table, a row, a column, a primary key and a foreign key are</li>
+<li>The handful of <strong>SQL</strong> commands you need: <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code></li>
+<li>What an <strong>ORM</strong> is, and what <strong>SQLAlchemy</strong> does for you</li>
+<li>Every line of <code>database.py</code> and <code>models.py</code>, and how <code>create_all</code> makes the tables</li>
+<li>How to look inside <code>todosapp.db</code> with the <code>sqlite3</code> tool</li>
+</ul>
+</div>
+<p>Project 3 is a <strong>Todo app</strong>: users sign up, log in, and keep their own list of todos. It's the first "real" app in the course, and it's built over the next seven stations. This one sets up the database.</p>
+<h2 id="sqlalchemy--1-why-a-database">1. Why a database?</h2>
+<p>In Projects 1 and 2, <code>BOOKS</code> was a Python list. Every save with <code>--reload</code>, every restart, every crash: the data was gone. And two copies of the server would each have their own list.</p>
+<p>A <strong>database</strong> is a separate program whose whole job is to keep data <strong>safely on disk</strong>, find it fast, and let many requests read and write it at once without mixing things up.</p>
+<div class="box analogy">
+<p class="box-t">Think of it like a school register</p>
+<p>A list in memory is notes on your hand: gone when you wash it. A database is the school register: one row per student, the same columns on every page (roll number, name, class), kept in the office, and anyone with permission can look someone up by roll number in seconds.</p>
+</div>
+<h2 id="sqlalchemy--2-tables-rows-and-columns">2. Tables, rows and columns</h2>
+<p>A <strong>relational database</strong> keeps data in <strong>tables</strong>. Project 3 has two:</p>
+<p><strong><code>users</code></strong></p>
+<table>
+<thead>
+<tr>
+<th>id</th>
+<th>email</th>
+<th>username</th>
+<th>first_name</th>
+<th>last_name</th>
+<th>hashed_password</th>
+<th>is_active</th>
+<th>role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>akash@mail.com</td>
+<td>akash</td>
+<td>Akash</td>
+<td>Joshi</td>
+<td>$2b$12$Kx…</td>
+<td>1</td>
+<td>admin</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code>todos</code></strong></p>
+<table>
+<thead>
+<tr>
+<th>id</th>
+<th>title</th>
+<th>description</th>
+<th>priority</th>
+<th>complete</th>
+<th>owner_id</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Go to the store</td>
+<td>Pick up eggs</td>
+<td>5</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Cut the lawn</td>
+<td>Grass is getting long</td>
+<td>3</td>
+<td>0</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A <strong>row</strong> is one record (one todo). A <strong>column</strong> is one piece of information that every row has (its title).</li>
+<li><strong>Primary key</strong> (<code>id</code>): a unique number for each row. No two todos share an id. The database fills it in for you.</li>
+<li><strong>Foreign key</strong> (<code>owner_id</code>): a column that holds <strong>another table's primary key</strong>. <code>owner_id = 1</code> means "this todo belongs to user 1". That's how todos are linked to users.</li>
+</ul>
+<h2 id="sqlalchemy--3-just-enough-sql">3. Just enough SQL</h2>
+<p><strong>SQL</strong> (Structured Query Language) is how you talk to a relational database. Four commands do almost everything:</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- read</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">todos</span><span class="p">;</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">owner_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">title</span><span class="p">,</span><span class="w"> </span><span class="n">priority</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">complete</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">priority</span><span class="w"> </span><span class="k">DESC</span><span class="p">;</span>
+
+<span class="c1">-- create</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="p">(</span><span class="n">title</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="p">,</span><span class="w"> </span><span class="n">priority</span><span class="p">,</span><span class="w"> </span><span class="n">complete</span><span class="p">,</span><span class="w"> </span><span class="n">owner_id</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'Learn SQL'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Four commands'</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">);</span>
+
+<span class="c1">-- change</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">complete</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">3</span><span class="p">;</span>
+
+<span class="c1">-- remove</span>
+<span class="k">DELETE</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">3</span><span class="p">;</span>
+</code></pre></div>
+
+<p><code>*</code> means "all columns". <code>WHERE</code> picks which rows. Notice the pattern: <strong>always give <code>UPDATE</code> and <code>DELETE</code> a <code>WHERE</code></strong>, or they change <em>every</em> row.</p>
+<p>This is a <strong>real SQLite database running in your browser</strong>. Run the queries, change them, break things:</p>
+<div class="demo" data-demo="sqlplay"></div>
+<h2 id="sqlalchemy--4-what-sqlalchemy-is-an-orm">4. What SQLAlchemy is: an ORM</h2>
+<p>Writing SQL strings inside Python works, but it's easy to make typos and hard to change databases later. <strong>SQLAlchemy</strong> is an <strong>ORM</strong> (Object Relational Mapper): you describe tables as <strong>Python classes</strong>, work with rows as <strong>Python objects</strong>, and SQLAlchemy writes the SQL for you.</p>
+<table>
+<thead>
+<tr>
+<th>You write (Python)</th>
+<th>SQLAlchemy sends (SQL)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>db.query(Todos).all()</code></td>
+<td><code>SELECT * FROM todos</code></td>
+</tr>
+<tr>
+<td><code>db.query(Todos).filter(Todos.id == 3).first()</code></td>
+<td><code>SELECT * FROM todos WHERE id = 3 LIMIT 1</code></td>
+</tr>
+<tr>
+<td><code>db.add(Todos(title='Learn', ...))</code> + <code>db.commit()</code></td>
+<td><code>INSERT INTO todos (...) VALUES (...)</code></td>
+</tr>
+<tr>
+<td><code>db.query(Todos).filter(Todos.id == 3).delete()</code></td>
+<td><code>DELETE FROM todos WHERE id = 3</code></td>
+</tr>
+</tbody>
+</table>
+<p>And <strong>SQLite</strong> is the database itself: a whole database in <strong>one file</strong> (<code>todosapp.db</code>), no server to install. It comes with Python. Perfect for learning; later stations move the same code to PostgreSQL or MySQL.</p>
+<p>Install SQLAlchemy in your environment:</p>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>sqlalchemy
+</code></pre></div>
+
+<h2 id="sqlalchemy--5-the-project-folder">5. The project folder</h2>
+<div class="hl"><pre><span></span><code>TodoApp/
+├── __init__.py
+├── database.py      ← how to connect
+├── models.py        ← what the tables look like
+├── main.py          ← creates the app and the tables
+└── todosapp.db      ← appears after the first run
+</code></pre></div>
+
+<p><code>__init__.py</code> is an empty file that tells Python "this folder is a package". Run everything from <strong>inside</strong> <code>TodoApp</code>: <code>uvicorn main:app --reload</code>.</p>
+<h2 id="sqlalchemy--6-database-py-the-connection">6. database.py: the connection</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">sessionmaker</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.declarative</span><span class="w"> </span><span class="kn">import</span> <span class="n">declarative_base</span>
+
+<span class="n">SQLALCHEMY_DATABASE_URL</span> <span class="o">=</span> <span class="s1">'sqlite:///./todosapp.db'</span>
+
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">SQLALCHEMY_DATABASE_URL</span><span class="p">,</span> <span class="n">connect_args</span><span class="o">=</span><span class="p">{</span><span class="s1">'check_same_thread'</span><span class="p">:</span> <span class="kc">False</span><span class="p">})</span>
+
+<span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+
+<span class="n">Base</span> <span class="o">=</span> <span class="n">declarative_base</span><span class="p">()</span>
+</code></pre></div>
+
+<p>Line by line:</p>
+<ul>
+<li><strong><code>SQLALCHEMY_DATABASE_URL</code></strong>: <em>where</em> the database is. <code>sqlite:///</code> means "SQLite, a file", and <code>./todosapp.db</code> means "a file called todosapp.db in the current folder". If the file doesn't exist, SQLite creates it.</li>
+<li><strong><code>engine = create_engine(...)</code></strong>: the <strong>engine</strong> is SQLAlchemy's connection to the database. It knows how to open connections and send SQL.</li>
+<li><strong><code>connect_args={'check_same_thread': False}</code></strong>: SQLite-only. By default SQLite only lets the thread that opened a connection use it. FastAPI may handle one request across different threads, so we switch that check off. (PostgreSQL and MySQL don't need this.)</li>
+<li><strong><code>SessionLocal = sessionmaker(...)</code></strong>: a <strong>factory</strong> that makes database <strong>sessions</strong>. A session is one "conversation" with the database: you query, add, change and then <strong>commit</strong>. Each request will get its own session (next station).</li>
+<li><code>autocommit=False</code>: nothing is saved until <strong>you</strong> call <code>db.commit()</code>.</li>
+<li><code>autoflush=False</code>: don't push pending changes to the database by surprise before a query.</li>
+<li><code>bind=engine</code>: sessions use our engine.</li>
+<li><strong><code>Base = declarative_base()</code></strong>: the parent class for all our table classes. SQLAlchemy uses it to keep a list of every table we define.</li>
+</ul>
+<div class="box tip">
+<p class="box-t">Newer import</p>
+<p>In SQLAlchemy 2.x, <code>declarative_base</code> also lives at <code>from sqlalchemy.orm import declarative_base</code>. The <code>sqlalchemy.ext.declarative</code> path from the course still works but shows a deprecation warning. Same thing.</p>
+</div>
+<h2 id="sqlalchemy--7-models-py-the-tables-as-classes">7. models.py: the tables as classes</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Column</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">Boolean</span><span class="p">,</span> <span class="n">ForeignKey</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Users</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s1">'users'</span>
+
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">email</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">username</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">last_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">hashed_password</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">is_active</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Boolean</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Todos</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s1">'todos'</span>
+
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">title</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">description</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">priority</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">)</span>
+    <span class="n">complete</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Boolean</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">owner_id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"users.id"</span><span class="p">))</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>class Todos(Base)</code></strong>: inheriting from <code>Base</code> registers this class as a table.</li>
+<li><strong><code>__tablename__ = 'todos'</code></strong>: the real table name in the database.</li>
+<li><strong><code>Column(Integer, primary_key=True, index=True)</code></strong>: an integer primary key. <code>index=True</code> builds an <strong>index</strong>, like the index at the back of a book, so lookups by id are fast.</li>
+<li><strong><code>Column(String, unique=True)</code></strong>: no two users can have the same email or username. The database refuses a duplicate.</li>
+<li><strong><code>Column(Boolean, default=False)</code></strong>: if you don't give a value, it's <code>False</code>. SQLite has no real boolean type, so it stores <code>0</code> and <code>1</code>.</li>
+<li><strong><code>ForeignKey("users.id")</code></strong>: <code>owner_id</code> must hold an <code>id</code> from the <code>users</code> table. Note it's the <strong>table name</strong> (<code>users</code>), not the class name (<code>Users</code>).</li>
+</ul>
+<div class="box key">
+<p class="box-t">Models vs Pydantic schemas</p>
+<p><code>Todos</code> (SQLAlchemy model) describes how a todo is <strong>stored in the database</strong>. <code>TodoRequest</code> (Pydantic model, next station) describes what a client may <strong>send</strong>. Same idea as <code>Book</code> vs <code>BookRequest</code> in Project 2, just with a database behind it.</p>
+</div>
+<h2 id="sqlalchemy--8-main-py-creating-the-tables">8. main.py: creating the tables</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">models</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">database</span><span class="w"> </span><span class="kn">import</span> <span class="n">engine</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+<span class="n">models</span><span class="o">.</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+</code></pre></div>
+
+<p><strong><code>Base.metadata.create_all(bind=engine)</code></strong> looks at every class that inherits from <code>Base</code> and runs <code>CREATE TABLE</code> for each table that <strong>doesn't exist yet</strong>. Start the server once and <code>todosapp.db</code> appears with both tables.</p>
+<div class="box warn">
+<p class="box-t">create_all never changes an existing table</p>
+<p>If <code>todos</code> already exists and you add a new column to the <code>Todos</code> class, <code>create_all</code> does <strong>nothing</strong>: the table is already there. While learning, the quick fix is to delete <code>todosapp.db</code> and restart (you lose the data). The proper fix is <strong>Alembic</strong> (Project 3.5), which updates tables without losing data.</p>
+</div>
+<h2 id="sqlalchemy--9-looking-inside-with-sqlite3">9. Looking inside with sqlite3</h2>
+<p>The <code>sqlite3</code> command-line tool lets you run SQL on the file directly. (On Windows, download the "command-line tools" zip from sqlite.org and put <code>sqlite3.exe</code> somewhere on your PATH.)</p>
+<div class="hl"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>TodoApp
+sqlite3<span class="w"> </span>todosapp.db
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="p">.</span><span class="k">schema</span><span class="w">                 </span><span class="c1">-- show every CREATE TABLE</span>
+<span class="p">.</span><span class="k">mode</span><span class="w"> </span><span class="k">column</span><span class="w">            </span><span class="c1">-- nicer output</span>
+<span class="p">.</span><span class="n">headers</span><span class="w"> </span><span class="k">on</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">todos</span><span class="p">;</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="p">(</span><span class="n">title</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="p">,</span><span class="w"> </span><span class="n">priority</span><span class="p">,</span><span class="w"> </span><span class="n">complete</span><span class="p">)</span><span class="w"> </span><span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'Go to the store'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Pick up eggs'</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="k">False</span><span class="p">);</span>
+<span class="k">DELETE</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">todos</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">4</span><span class="p">;</span>
+<span class="p">.</span><span class="n">quit</span>
+</code></pre></div>
+
+<p>Commands starting with a dot (<code>.schema</code>, <code>.mode</code>, <code>.quit</code>) belong to the sqlite3 tool, not to SQL. You can also use a GUI like <strong>DB Browser for SQLite</strong> or the <strong>SQLite Viewer</strong> extension in VS Code.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">What's a foreign key?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A key that encrypts the table</button>
+<button class="opt" type="button" data-i="1">A column that holds the primary key of a row in another table</button>
+<button class="opt" type="button" data-i="2">The first column of every table</button>
+</div><p class="exp" hidden><code>owner_id</code> holds a <code>users.id</code>, linking each todo to the user who owns it.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>models.Base.metadata.create_all(bind=engine)</code> do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Creates every table defined with <code>Base</code> that doesn't exist yet</button>
+<button class="opt" type="button" data-i="1">Deletes and recreates all tables on every start</button>
+<button class="opt" type="button" data-i="2">Adds new columns to existing tables</button>
+</div><p class="exp" hidden>It only creates missing tables. Changing existing ones needs Alembic or a fresh database file.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why <code>connect_args={'check_same_thread': False}</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It makes SQLite faster</button>
+<button class="opt" type="button" data-i="1">SQLite normally refuses use from a different thread, and FastAPI can use several threads</button>
+<button class="opt" type="button" data-i="2">It's needed for every database</button>
+</div><p class="exp" hidden>It's SQLite-only; PostgreSQL and MySQL don't need it.</p></div>
+<div class="q" data-correct="1"><p class="qt">With <code>autocommit=False</code>, when is a new todo actually saved?</p><div class="opts">
+<button class="opt" type="button" data-i="0">As soon as you call <code>db.add(...)</code></button>
+<button class="opt" type="button" data-i="1">When you call <code>db.commit()</code></button>
+<button class="opt" type="button" data-i="2">When the server shuts down</button>
+</div><p class="exp" hidden><code>add</code> stages the change in the session; <code>commit</code> writes it to the database.</p></div>
+<div class="q" data-correct="0"><p class="qt">What's wrong with <code>DELETE FROM todos;</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">There's no WHERE, so it deletes every row</button>
+<button class="opt" type="button" data-i="1">DELETE needs a column list</button>
+<button class="opt" type="button" data-i="2">Nothing</button>
+</div><p class="exp" hidden>Always add <code>WHERE</code> to UPDATE and DELETE.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>A <strong>database</strong> keeps data on disk; data lives in <strong>tables</strong> of <strong>rows</strong> and <strong>columns</strong>.</li>
+<li><strong>Primary key</strong> = unique id per row. <strong>Foreign key</strong> = a column pointing at another table's primary key.</li>
+<li>SQL basics: <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE ... WHERE</code>, <code>DELETE ... WHERE</code>.</li>
+<li><strong>SQLAlchemy</strong> is an ORM: tables are classes, rows are objects, it writes the SQL.</li>
+<li><code>database.py</code>: URL → <code>engine</code> → <code>SessionLocal</code> → <code>Base</code>. <code>models.py</code>: classes with <code>__tablename__</code> and <code>Column</code>s.</li>
+<li><code>create_all</code> makes missing tables only; it never changes existing ones.</li>
+</ul>
+</div>

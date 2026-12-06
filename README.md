@@ -15,6 +15,7 @@ It's a Progressive Web App: it can be installed on a phone or computer and works
 - Book class and Pydantic models
 - Validating path and query parameters
 - Status codes and HTTPException
+- Project 3 (Todo app): Databases, SQLAlchemy and SQLite · Depends and CRUD · Routers · Users and password hashing · OAuth2 and JWT · Protecting routes · PostgreSQL / MySQL
 
 ## Add a new station
 
@@ -42,3 +43,7 @@ Open http://localhost:5191. You can also double-click `index.html` to read it, b
 ## How it's published
 
 Every push to `main` runs `.github/workflows/deploy.yml`: it runs `build.py` and deploys the site to GitHub Pages. GitHub Pages must be set to **Settings → Pages → Source: GitHub Actions** (one time).
+
+## Credits
+
+The SQL playground uses [sql.js](https://github.com/sql-js/sql.js) (MIT) and the hashing demo uses [bcrypt.js](https://github.com/dcodeIO/bcrypt.js) (Apache-2.0). Licences are in `vendor/`.

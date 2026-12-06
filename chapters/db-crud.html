@@ -1,0 +1,201 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>How each request gets its <strong>own database session</strong> with <code>get_db()</code> and <code>yield</code></li>
+<li>What <strong>dependency injection</strong> and <code>Depends</code> mean, in plain words</li>
+<li>Why we write <code>db_dependency = Annotated[Session, Depends(get_db)]</code></li>
+<li>Reading todos with <code>query</code>, <code>filter</code>, <code>first</code> and <code>all</code></li>
+<li>Creating, updating and deleting todos with <code>add</code>, <code>commit</code> and <code>delete</code></li>
+</ul>
+</div>
+<p>The tables exist. Now the endpoints need to <strong>talk to the database</strong>: read todos, add them, change them, remove them. In the course these first live in <code>main.py</code> with <code>@app.get(...)</code>; a later station moves them into <code>routers/todos.py</code>.</p>
+<h2 id="db-crud--1-one-session-per-request-get-db">1. One session per request: get_db</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">database</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionLocal</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">():</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">SessionLocal</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">db</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>db = SessionLocal()</code></strong> opens a new session.</li>
+<li><strong><code>yield db</code></strong> hands the session to the endpoint and <strong>pauses</strong> here. (A function with <code>yield</code> is a <strong>generator</strong>: it can stop in the middle and continue later.)</li>
+<li>The endpoint runs and uses <code>db</code>.</li>
+<li>After the response is ready, FastAPI <strong>resumes</strong> <code>get_db</code>, and the <strong><code>finally:</code></strong> block runs <code>db.close()</code>. <code>finally</code> runs even if the endpoint crashed, so a session is never left open.</li>
+</ul>
+<p>Step through it:</p>
+<div class="demo" data-demo="getdb"></div>
+<div class="box analogy">
+<p class="box-t">Think of it like a library reading room</p>
+<p>At the door (<code>get_db</code>) you're handed a reading-room pass (<code>SessionLocal()</code>). You go in and do your work with it (<code>yield db</code> → your endpoint). When you leave, however you leave, even if you storm out, the guard takes the pass back (<code>finally: db.close()</code>). Nobody walks off with a pass, so the room never runs out of them.</p>
+</div>
+<h2 id="db-crud--2-depends-fastapi-please-give-me-this">2. Depends: "FastAPI, please give me this"</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span>
+
+<span class="n">db_dependency</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)]</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+
+<p><strong>Dependency injection</strong> sounds fancy, but it means: <em>a function says what it needs, and someone else provides it</em>. Here the endpoint says "I need a <code>db</code>", and <strong><code>Depends(get_db)</code></strong> tells FastAPI how to make one: call <code>get_db()</code>, take what it yields, and clean up afterwards.</p>
+<ul>
+<li><strong><code>Annotated[Session, Depends(get_db)]</code></strong>: the type is <code>Session</code> (so your editor knows <code>db.query</code> exists), and the extra info is "get it from <code>get_db</code>".</li>
+<li>Saving it as <strong><code>db_dependency</code></strong> means every endpoint just writes <code>db: db_dependency</code> instead of repeating the whole thing.</li>
+<li>The client never sees <code>db</code>: it's not a path, query or body parameter. FastAPI fills it in.</li>
+</ul>
+<h2 id="db-crud--3-reading-query-filter-first-all">3. Reading: query, filter, first, all</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">status</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Todos</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_all</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todo/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_todo</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">todo_model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">todo_model</span>
+    <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Todo not found.'</span><span class="p">)</span>
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>db.query(Todos)</code></td>
+<td>start a query on the <code>todos</code> table</td>
+</tr>
+<tr>
+<td><code>.filter(Todos.id == todo_id)</code></td>
+<td><code>WHERE id = ...</code> (note: <code>==</code>, a Python comparison)</td>
+</tr>
+<tr>
+<td><code>.first()</code></td>
+<td>give me the first matching row, or <code>None</code></td>
+</tr>
+<tr>
+<td><code>.all()</code></td>
+<td>give me every matching row, as a list</td>
+</tr>
+</tbody>
+</table>
+<p>FastAPI turns the returned <code>Todos</code> objects into JSON for you. Click through the ORM calls and see the SQL each one becomes:</p>
+<div class="demo" data-demo="ormsql"></div>
+<h2 id="db-crud--4-the-request-model-todorequest">4. The request model: TodoRequest</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">TodoRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">priority</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+    <span class="n">complete</span><span class="p">:</span> <span class="nb">bool</span>
+</code></pre></div>
+
+<p>Exactly the Project 2 idea: Pydantic checks the body. No <code>id</code> here: the <strong>database</strong> assigns ids.</p>
+<h2 id="db-crud--5-creating-add-and-commit">5. Creating: add and commit</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/todo"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_todo</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">todo_request</span><span class="p">:</span> <span class="n">TodoRequest</span><span class="p">):</span>
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">Todos</span><span class="p">(</span><span class="o">**</span><span class="n">todo_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">todo_model</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>Todos(**todo_request.model_dump())</code></strong> builds a <code>Todos</code> row object from the request (same <code>**</code> trick as <code>Book(**...)</code>).</li>
+<li><strong><code>db.add(todo_model)</code></strong> puts it in the session: "I want to save this".</li>
+<li><strong><code>db.commit()</code></strong> actually writes it (<code>INSERT</code>). Without <code>commit</code>, nothing is saved, because we set <code>autocommit=False</code>.</li>
+</ul>
+<h2 id="db-crud--6-updating-change-the-object-then-commit">6. Updating: change the object, then commit</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/todo/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_todo</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">todo_request</span><span class="p">:</span> <span class="n">TodoRequest</span><span class="p">,</span>
+                      <span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">todo_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Todo not found.'</span><span class="p">)</span>
+
+    <span class="n">todo_model</span><span class="o">.</span><span class="n">title</span> <span class="o">=</span> <span class="n">todo_request</span><span class="o">.</span><span class="n">title</span>
+    <span class="n">todo_model</span><span class="o">.</span><span class="n">description</span> <span class="o">=</span> <span class="n">todo_request</span><span class="o">.</span><span class="n">description</span>
+    <span class="n">todo_model</span><span class="o">.</span><span class="n">priority</span> <span class="o">=</span> <span class="n">todo_request</span><span class="o">.</span><span class="n">priority</span>
+    <span class="n">todo_model</span><span class="o">.</span><span class="n">complete</span> <span class="o">=</span> <span class="n">todo_request</span><span class="o">.</span><span class="n">complete</span>
+
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">todo_model</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<ol>
+<li>Load the existing row (or 404).</li>
+<li>Change its attributes in Python.</li>
+<li><code>db.add</code> + <code>db.commit()</code>: SQLAlchemy notices which attributes changed and sends an <code>UPDATE</code>.</li>
+</ol>
+<p>(<code>db.add</code> isn't strictly needed for an object the session already loaded, but it does no harm and makes the intent clear.)</p>
+<h2 id="db-crud--7-deleting">7. Deleting</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/todo/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_todo</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+    <span class="n">todo_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">todo_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Todo not found.'</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<p>Check it exists first (so we can send a clean 404), then delete with a filtered query and commit.</p>
+<div class="box key">
+<p class="box-t">The pattern for every endpoint</p>
+<p><strong>get the session</strong> (<code>db: db_dependency</code>) → <strong>find</strong> (<code>query().filter().first()</code>) → <strong>404 if missing</strong> → <strong>change</strong> (<code>add</code> / set attributes / <code>delete</code>) → <strong><code>commit()</code></strong>. Every endpoint in Project 3 follows this shape.</p>
+</div>
+<div class="box warn">
+<p class="box-t">Forgot commit?</p>
+<p>If the response says 201 or 204 but nothing shows up in the database, check for a missing <code>db.commit()</code>. The session quietly throws uncommitted changes away when <code>get_db</code> closes it.</p>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">In <code>get_db</code>, when does <code>db.close()</code> run?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Before the endpoint starts</button>
+<button class="opt" type="button" data-i="1">After the endpoint has finished, even if it raised an error</button>
+<button class="opt" type="button" data-i="2">Only if there was an error</button>
+</div><p class="exp" hidden><code>yield</code> pauses <code>get_db</code> during the request; <code>finally</code> runs afterwards, always.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>Depends(get_db)</code> tell FastAPI?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Call <code>get_db</code> to produce this argument, and clean up after the request</button>
+<button class="opt" type="button" data-i="1">Read <code>db</code> from the query string</button>
+<button class="opt" type="button" data-i="2">Only run this endpoint if the database is online</button>
+</div><p class="exp" hidden>That's dependency injection: the endpoint declares what it needs, FastAPI provides it.</p></div>
+<div class="q" data-correct="1"><p class="qt"><code>db.query(Todos).filter(Todos.id == 99).first()</code> finds nothing. What does it return?</p><div class="opts">
+<button class="opt" type="button" data-i="0">An empty list</button>
+<button class="opt" type="button" data-i="1"><code>None</code></button>
+<button class="opt" type="button" data-i="2">It raises a 404 by itself</button>
+</div><p class="exp" hidden><code>first()</code> returns <code>None</code>; your code decides to raise the 404.</p></div>
+<div class="q" data-correct="1"><p class="qt">You call <code>db.add(todo_model)</code> but forget <code>db.commit()</code>. What happens?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The todo is saved anyway</button>
+<button class="opt" type="button" data-i="1">Nothing is saved</button>
+<button class="opt" type="button" data-i="2">The server crashes</button>
+</div><p class="exp" hidden>With <code>autocommit=False</code>, only <code>commit()</code> writes to the database.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><code>get_db()</code> opens a session, <strong>yields</strong> it to the endpoint, and <strong>closes it in <code>finally</code></strong>.</li>
+<li><code>Depends(get_db)</code> = dependency injection; <code>db_dependency = Annotated[Session, Depends(get_db)]</code> saves typing.</li>
+<li>Read: <code>db.query(Model).filter(...).first()</code> / <code>.all()</code>.</li>
+<li>Create: <code>db.add(obj)</code> + <code>db.commit()</code>. Update: change attributes + <code>commit()</code>. Delete: <code>query().filter().delete()</code> + <code>commit()</code>.</li>
+<li>Pattern: find → 404 if missing → change → commit.</li>
+</ul>
+</div>

@@ -1,0 +1,163 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>Why one big <code>main.py</code> becomes a problem</li>
+<li>How <code>APIRouter</code> works, and what <code>prefix</code> and <code>tags</code> do</li>
+<li>How <code>app.include_router(...)</code> plugs each router into the app</li>
+<li>The final folder layout of the Todo app, and how the imports work (including <code>from .auth import ...</code>)</li>
+</ul>
+</div>
+<p>By now <code>main.py</code> has todo endpoints, and the next stations add sign-up, login, an admin area and user settings. One file with 20 endpoints is hard to read, and two people can't work on it without clashing. <strong>Routers</strong> let you split the app into files by topic.</p>
+<h2 id="routers--1-apirouter-a-mini-app">1. APIRouter: a mini app</h2>
+<p>An <code>APIRouter</code> works exactly like <code>app</code>: you put <code>@router.get(...)</code>, <code>@router.post(...)</code> on functions. The only difference is that a router doesn't run by itself; it gets <strong>plugged into</strong> the real app.</p>
+<div class="hl"><pre><span></span><code><span class="c1"># routers/auth.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span>
+
+<span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span>
+    <span class="n">prefix</span><span class="o">=</span><span class="s1">'/auth'</span><span class="p">,</span>
+    <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s1">'auth'</span><span class="p">]</span>
+<span class="p">)</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_user</span><span class="p">(</span><span class="o">...</span><span class="p">):</span>
+    <span class="o">...</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/token"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login_for_access_token</span><span class="p">(</span><span class="o">...</span><span class="p">):</span>
+    <span class="o">...</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>prefix='/auth'</code></strong> is stuck in front of every path in this file: <code>@router.post("/token")</code> becomes <strong><code>POST /auth/token</code></strong>.</li>
+<li><strong><code>tags=['auth']</code></strong> groups these endpoints under an <strong>auth</strong> heading in <code>/docs</code>, so Swagger isn't one long list.</li>
+</ul>
+<div class="box analogy">
+<p class="box-t">Think of it like departments in a hospital</p>
+<p>The hospital (<code>app</code>) has one entrance. Inside, each department (router) handles its own patients: Cardiology, Orthopaedics, Admin. The prefix is the department's corridor: room 12 in Cardiology is <code>/cardiology/12</code>. The tags are the signboards.</p>
+</div>
+<h2 id="routers--2-plugging-routers-into-main-py">2. Plugging routers into main.py</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">models</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">database</span><span class="w"> </span><span class="kn">import</span> <span class="n">engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">routers</span><span class="w"> </span><span class="kn">import</span> <span class="n">auth</span><span class="p">,</span> <span class="n">todos</span><span class="p">,</span> <span class="n">admin</span><span class="p">,</span> <span class="n">users</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+<span class="n">models</span><span class="o">.</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">auth</span><span class="o">.</span><span class="n">router</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">todos</span><span class="o">.</span><span class="n">router</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">router</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">router</span><span class="p">)</span>
+</code></pre></div>
+
+<p><code>main.py</code> is now tiny: create the app, create the tables, include the routers. <strong><code>app.include_router(auth.router)</code></strong> copies every endpoint from that router into the app, with its prefix and tags.</p>
+<p>See how the prefix and the path combine:</p>
+<div class="demo" data-demo="routermap"></div>
+<h2 id="routers--3-the-four-routers-of-the-todo-app">3. The four routers of the Todo app</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th><code>prefix</code></th>
+<th><code>tags</code></th>
+<th>Endpoints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>routers/auth.py</code></td>
+<td><code>/auth</code></td>
+<td>auth</td>
+<td><code>POST /auth/</code> sign up · <code>POST /auth/token</code> log in</td>
+</tr>
+<tr>
+<td><code>routers/todos.py</code></td>
+<td><em>(none)</em></td>
+<td><em>(none)</em></td>
+<td><code>GET /</code> · <code>GET /todo/{id}</code> · <code>POST /todo</code> · <code>PUT /todo/{id}</code> · <code>DELETE /todo/{id}</code></td>
+</tr>
+<tr>
+<td><code>routers/admin.py</code></td>
+<td><code>/admin</code></td>
+<td>admin</td>
+<td><code>GET /admin/todo</code> · <code>DELETE /admin/todo/{id}</code></td>
+</tr>
+<tr>
+<td><code>routers/users.py</code></td>
+<td><code>/user</code></td>
+<td>user</td>
+<td><code>GET /user/</code> · <code>PUT /user/password</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>todos.py</code> uses a plain <code>router = APIRouter()</code> with no prefix, so its paths stay exactly as written (<code>/</code>, <code>/todo/...</code>). In <code>/docs</code> they show under <strong>default</strong>.</p>
+<h2 id="routers--4-the-final-folder">4. The final folder</h2>
+<div class="hl"><pre><span></span><code>TodoApp/
+├── __init__.py
+├── main.py
+├── database.py
+├── models.py
+├── todosapp.db
+└── routers/
+    ├── __init__.py
+    ├── auth.py
+    ├── todos.py
+    ├── admin.py
+    └── users.py
+</code></pre></div>
+
+<p><strong><code>routers/__init__.py</code></strong> (empty) makes <code>routers</code> a package, so <code>from routers import auth, todos, admin, users</code> works.</p>
+<h2 id="routers--5-how-the-imports-work">5. How the imports work</h2>
+<p>Inside a router file you'll see two kinds of imports:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Todos</span>            <span class="c1"># absolute: models.py in the folder you started uvicorn from</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">database</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionLocal</span>   <span class="c1"># absolute, same idea</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_current_user</span>  <span class="c1"># relative: auth.py in the SAME folder as this file (routers/)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>from models import Todos</code></strong> works because you run <code>uvicorn main:app --reload</code> from inside <code>TodoApp</code>, so Python looks for <code>models.py</code> there.</li>
+<li><strong><code>from .auth import ...</code></strong>: the <strong>dot</strong> means "from this package" (the <code>routers</code> folder). <code>todos.py</code>, <code>admin.py</code> and <code>users.py</code> all borrow <code>get_current_user</code> from <code>auth.py</code> this way.</li>
+</ul>
+<div class="box warn">
+<p class="box-t">Common error: ModuleNotFoundError: No module named &#x27;models&#x27;</p>
+<p>You started Uvicorn from the wrong folder (for example from <code>Project 3</code> instead of <code>Project 3/TodoApp</code>). <code>cd</code> into <code>TodoApp</code> and run <code>uvicorn main:app --reload</code> again.</p>
+</div>
+<div class="box tip">
+<p class="box-t">Each router repeats get_db</p>
+<p>In the course, every router file has its own copy of <code>get_db()</code> and <code>db_dependency</code>. It works, but in a real project you'd put <code>get_db</code> once in <code>database.py</code> (or a <code>deps.py</code>) and import it everywhere. Less copy-paste, one place to change.</p>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">A router has <code>prefix='/admin'</code> and an endpoint <code>@router.get("/todo")</code>. What's the full path?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>/todo</code></button>
+<button class="opt" type="button" data-i="1"><code>/admin/todo</code></button>
+<button class="opt" type="button" data-i="2"><code>/todo/admin</code></button>
+</div><p class="exp" hidden>The prefix goes in front of every path in that router.</p></div>
+<div class="q" data-correct="1"><p class="qt">What do <code>tags</code> change?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The URL</button>
+<button class="opt" type="button" data-i="1">How endpoints are grouped in /docs</button>
+<button class="opt" type="button" data-i="2">Who's allowed to call them</button>
+</div><p class="exp" hidden>Tags are only for documentation grouping.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>from .auth import get_current_user</code> mean inside <code>routers/todos.py</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Import from <code>auth.py</code> in the same package (the <code>routers</code> folder)</button>
+<button class="opt" type="button" data-i="1">Import from a hidden file called <code>.auth</code></button>
+<button class="opt" type="button" data-i="2">Import from the folder above</button>
+</div><p class="exp" hidden>A leading dot is a relative import from the current package.</p></div>
+<div class="q" data-correct="1"><p class="qt">You add a new router file but forget <code>app.include_router(...)</code>. What happens?</p><div class="opts">
+<button class="opt" type="button" data-i="0">FastAPI finds it automatically</button>
+<button class="opt" type="button" data-i="1">Its endpoints don't exist: requests get 404 and /docs doesn't show them</button>
+<button class="opt" type="button" data-i="2">The server won't start</button>
+</div><p class="exp" hidden>Nothing is registered until you include the router.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><code>APIRouter</code> = a mini app in its own file; plug it in with <code>app.include_router(router)</code>.</li>
+<li><code>prefix</code> goes in front of every path; <code>tags</code> group endpoints in /docs.</li>
+<li>Todo app routers: <code>auth</code> (/auth), <code>todos</code> (no prefix), <code>admin</code> (/admin), <code>users</code> (/user).</li>
+<li><code>routers/__init__.py</code> makes the folder a package; <code>from .auth import ...</code> is a relative import.</li>
+<li>Run Uvicorn from inside <code>TodoApp</code> so <code>models</code> and <code>database</code> can be found.</li>
+</ul>
+</div>
