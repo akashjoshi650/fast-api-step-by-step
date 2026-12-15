@@ -16,6 +16,9 @@ It's a Progressive Web App: it can be installed on a phone or computer and works
 - Validating path and query parameters
 - Status codes and HTTPException
 - Project 3 (Todo app): Databases, SQLAlchemy and SQLite · Depends and CRUD · Routers · Users and password hashing · OAuth2 and JWT · Protecting routes · PostgreSQL / MySQL
+- Alembic migrations (Project 3.5) · Testing with pytest (Project 4) · Full stack with Jinja templates (Project 5) · Git, GitHub and deploying · Cheat sheet and 50 interview questions
+
+All 19 stations are written.
 
 ## Add a new station
 

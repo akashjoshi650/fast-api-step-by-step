@@ -1,0 +1,274 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>The problem: <code>create_all</code> can't change a table that already exists</li>
+<li>What a <strong>database migration</strong> is, and what <strong>Alembic</strong> does</li>
+<li>Every command: <code>alembic init</code>, <code>revision</code>, <code>upgrade</code>, <code>downgrade</code>, <code>current</code>, <code>history</code></li>
+<li>What to change in <code>alembic.ini</code> and <code>alembic/env.py</code>, line by line</li>
+<li>The course's migration: adding <code>phone_number</code> to <code>users</code>, and the code that uses it</li>
+<li>Autogenerate, and the mistakes people make</li>
+</ul>
+</div>
+<p>This is <strong>Project 3.5</strong> of the course: the same Todo app, plus one new column. It's small, but the tool it teaches, Alembic, is in almost every real FastAPI or Flask project.</p>
+<h2 id="alembic--1-the-problem">1. The problem</h2>
+<p>The app is running, people have signed up, there are todos in <code>todosapp.db</code>. Now we want users to have a <strong>phone number</strong>. So we add a line to the model:</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Users</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s1">'users'</span>
+    <span class="o">...</span>
+    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>
+    <span class="n">phone_number</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">)</span>     <span class="c1"># new</span>
+</code></pre></div>
+
+<p>Restart the server and… the database still has no <code>phone_number</code> column. Remember: <code>Base.metadata.create_all()</code> only creates tables that <strong>don't exist</strong>. <code>users</code> exists, so it's skipped. Any code that reads <code>user.phone_number</code> now crashes with <em>no such column: users.phone_number</em>.</p>
+<p>The quick fix (delete the database file, restart) throws away every user and todo. Fine on your laptop, a disaster in production.</p>
+<h2 id="alembic--2-migrations-and-alembic">2. Migrations and Alembic</h2>
+<p>A <strong>migration</strong> is a small script that changes the database's <strong>structure</strong> (add a column, rename a table, add an index) <strong>without losing the data</strong>. Each migration has:</p>
+<ul>
+<li>an <strong><code>upgrade()</code></strong>: apply the change;</li>
+<li>a <strong><code>downgrade()</code></strong>: undo it;</li>
+<li>an <strong>id</strong>, and the id of the migration before it, so they form a chain.</li>
+</ul>
+<p><strong>Alembic</strong> is the migration tool made by the SQLAlchemy authors. It keeps a little table called <strong><code>alembic_version</code></strong> inside your database that records which migration the database is at, so it knows what's left to run.</p>
+<div class="box analogy">
+<p class="box-t">Think of it like Git for your database structure</p>
+<p>Each migration is a commit: "added phone_number to users". <code>upgrade</code> moves forward one commit, <code>downgrade</code> goes back one. <code>alembic_version</code> is like <code>HEAD</code>: it says where this database currently is. Your teammate runs <code>alembic upgrade head</code> and their database catches up to yours, with their own data untouched.</p>
+</div>
+<h2 id="alembic--3-setting-it-up">3. Setting it up</h2>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>alembic
+<span class="nb">cd</span><span class="w"> </span>TodoApp
+alembic<span class="w"> </span>init<span class="w"> </span>alembic
+</code></pre></div>
+
+<p><code>alembic init alembic</code> creates:</p>
+<div class="hl"><pre><span></span><code>TodoApp/
+├── alembic.ini              ← settings: where the DB is, logging
+└── alembic/
+    ├── env.py               ← how Alembic connects and finds your models
+    ├── script.py.mako       ← template for new migration files
+    ├── README
+    └── versions/            ← your migrations go here
+</code></pre></div>
+
+<h3>alembic.ini: point it at the database</h3>
+<p>Find the <code>sqlalchemy.url</code> line and set it to the same URL as <code>database.py</code>:</p>
+<div class="hl"><pre><span></span><code><span class="k">[alembic]</span>
+<span class="na">script_location</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">alembic</span>
+<span class="na">prepend_sys_path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">.</span>
+<span class="na">sqlalchemy.url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">sqlite:///./todosapp.db</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>script_location</code></strong>: where the <code>alembic/</code> folder is.</li>
+<li><strong><code>prepend_sys_path = .</code></strong>: adds the current folder to Python's path, so <code>env.py</code> can <code>import models</code>.</li>
+<li><strong><code>sqlalchemy.url</code></strong>: which database to migrate. For Postgres it would be <code>postgresql://postgres:...@localhost/TodoApplicationDatabase</code>.</li>
+</ul>
+<h3>alembic/env.py: tell it about your models</h3>
+<p>Two small edits near the top:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">logging.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">fileConfig</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">engine_from_config</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">pool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">alembic</span><span class="w"> </span><span class="kn">import</span> <span class="n">context</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">models</span>                                   <span class="c1"># 1. import your models</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="n">config</span>
+
+<span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">config_file_name</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">fileConfig</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">config_file_name</span><span class="p">)</span>
+
+<span class="n">target_metadata</span> <span class="o">=</span> <span class="n">models</span><span class="o">.</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span>          <span class="c1"># 2. was: target_metadata = None</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>import models</code></strong>: so Alembic can see the <code>Users</code> and <code>Todos</code> classes.</li>
+<li><strong><code>target_metadata = models.Base.metadata</code></strong>: the description of all your tables. Alembic compares it with the real database when you <strong>autogenerate</strong> (section 7).</li>
+</ul>
+<p>The rest of <code>env.py</code> (<code>run_migrations_offline</code>, <code>run_migrations_online</code>) is generated for you: "online" connects to the database and runs the migrations; "offline" just prints the SQL instead. You don't need to touch them.</p>
+<h2 id="alembic--4-writing-the-first-migration">4. Writing the first migration</h2>
+<div class="hl"><pre><span></span><code>alembic<span class="w"> </span>revision<span class="w"> </span>-m<span class="w"> </span><span class="s2">"create phone number for user col"</span>
+</code></pre></div>
+
+<p>This creates <code>alembic/versions/aeff25f89db0_create_phone_number_for_user_col.py</code> (the id is random). Fill in the two functions:</p>
+<div class="hl"><pre><span></span><code><span class="sd">"""create phone number for user col</span>
+
+<span class="sd">Revision ID: aeff25f89db0</span>
+<span class="sd">Revises:</span>
+<span class="sd">Create Date: 2023-08-28 19:59:25.616334</span>
+
+<span class="sd">"""</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Union</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">alembic</span><span class="w"> </span><span class="kn">import</span> <span class="n">op</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sa</span>
+
+
+<span class="c1"># revision identifiers, used by Alembic.</span>
+<span class="n">revision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'aeff25f89db0'</span>
+<span class="n">down_revision</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">branch_labels</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">depends_on</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">upgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">add_column</span><span class="p">(</span><span class="s1">'users'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'phone_number'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">String</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">downgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">drop_column</span><span class="p">(</span><span class="s1">'users'</span><span class="p">,</span> <span class="s1">'phone_number'</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>revision</code></strong>: this migration's id.</li>
+<li><strong><code>down_revision = None</code></strong>: the migration before it. <code>None</code> means "this is the first one". The next migration will have <code>down_revision = 'aeff25f89db0'</code>, and that's how the chain is built.</li>
+<li><strong><code>op.add_column('users', sa.Column(...))</code></strong>: <code>ALTER TABLE users ADD COLUMN phone_number VARCHAR</code>.</li>
+<li><strong><code>nullable=True</code></strong>: existing users have no phone number yet, so the column must allow empty (<code>NULL</code>) values. Adding a <code>NOT NULL</code> column to a table that already has rows fails unless you give a default.</li>
+<li><strong><code>op.drop_column(...)</code></strong>: the exact opposite, so <code>downgrade</code> can undo it.</li>
+</ul>
+<h2 id="alembic--5-running-it">5. Running it</h2>
+<div class="hl"><pre><span></span><code>alembic<span class="w"> </span>upgrade<span class="w"> </span>aeff25f89db0<span class="w">     </span><span class="c1"># apply up to this revision</span>
+<span class="c1"># or</span>
+alembic<span class="w"> </span>upgrade<span class="w"> </span>head<span class="w">             </span><span class="c1"># apply everything that's new</span>
+</code></pre></div>
+
+<p>Alembic prints <code>Running upgrade  -&gt; aeff25f89db0, create phone number for user col</code>. Check with sqlite3: <code>.schema users</code> now shows <code>phone_number VARCHAR</code>, and every old user is still there with <code>phone_number</code> = <code>NULL</code>.</p>
+<p>To undo:</p>
+<div class="hl"><pre><span></span><code>alembic<span class="w"> </span>downgrade<span class="w"> </span>-1<span class="w">             </span><span class="c1"># go back one migration</span>
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>alembic init alembic</code></td>
+<td>create the setup (once per project)</td>
+</tr>
+<tr>
+<td><code>alembic revision -m "msg"</code></td>
+<td>new empty migration file</td>
+</tr>
+<tr>
+<td><code>alembic revision --autogenerate -m "msg"</code></td>
+<td>new migration, filled in by comparing models with the DB</td>
+</tr>
+<tr>
+<td><code>alembic upgrade head</code></td>
+<td>run every migration not yet applied</td>
+</tr>
+<tr>
+<td><code>alembic upgrade &lt;id&gt;</code> / <code>+1</code></td>
+<td>go up to a revision / one step</td>
+</tr>
+<tr>
+<td><code>alembic downgrade -1</code> / <code>&lt;id&gt;</code> / <code>base</code></td>
+<td>go back one / to a revision / all the way</td>
+</tr>
+<tr>
+<td><code>alembic current</code></td>
+<td>which revision the database is at</td>
+</tr>
+<tr>
+<td><code>alembic history</code></td>
+<td>list all migrations in order</td>
+</tr>
+</tbody>
+</table>
+<p>Step through the chain and watch the table and <code>alembic_version</code> change:</p>
+<div class="demo" data-demo="alembic"></div>
+<h2 id="alembic--6-using-the-new-column-in-the-app">6. Using the new column in the app</h2>
+<p>Once the column exists, the code can use it. In Project 3.5:</p>
+<p><strong><code>models.py</code></strong>: <code>phone_number = Column(String)</code> (from section 1).</p>
+<p><strong><code>routers/auth.py</code></strong>: sign-up asks for a phone number and saves it:</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">CreateUserRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">first_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">last_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">role</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">phone_number</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_user</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">create_user_request</span><span class="p">:</span> <span class="n">CreateUserRequest</span><span class="p">):</span>
+    <span class="n">create_user_model</span> <span class="o">=</span> <span class="n">Users</span><span class="p">(</span>
+        <span class="o">...</span>
+        <span class="n">is_active</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">phone_number</span><span class="o">=</span><span class="n">create_user_request</span><span class="o">.</span><span class="n">phone_number</span>
+    <span class="p">)</span>
+</code></pre></div>
+
+<p><strong><code>routers/users.py</code></strong>: a new endpoint to change it:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/phonenumber/</span><span class="si">{phone_number}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change_phonenumber</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span>
+                             <span class="n">phone_number</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Authentication Failed'</span><span class="p">)</span>
+    <span class="n">user_model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Users</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Users</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="n">user_model</span><span class="o">.</span><span class="n">phone_number</span> <span class="o">=</span> <span class="n">phone_number</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user_model</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<p>The order matters: <strong>migrate first, then deploy the code that uses the column</strong>. Code that reads a column the database doesn't have yet crashes.</p>
+<div class="box tip">
+<p class="box-t">Phone number in the path?</p>
+<p>Putting the phone number in the URL (<code>/user/phonenumber/9876543210</code>) is how the course does it, and it works. In a real API you'd usually send it in a JSON body (<code>{"phone_number": "..."}</code>), because URLs end up in server logs and browser history.</p>
+</div>
+<h2 id="alembic--7-autogenerate-let-alembic-write-it">7. Autogenerate: let Alembic write it</h2>
+<p>Because <code>env.py</code> has <code>target_metadata = models.Base.metadata</code>, Alembic can <strong>compare your models with the real database</strong> and write the migration for you:</p>
+<div class="hl"><pre><span></span><code>alembic<span class="w"> </span>revision<span class="w"> </span>--autogenerate<span class="w"> </span>-m<span class="w"> </span><span class="s2">"add phone number"</span>
+</code></pre></div>
+
+<p>It notices <code>phone_number</code> is in <code>Users</code> but not in the <code>users</code> table and writes the <code>op.add_column(...)</code> / <code>op.drop_column(...)</code> lines itself. <strong>Always open the file and read it</strong> before running <code>upgrade</code>: autogenerate can't detect everything (renames look like "drop + add", which loses data), and SQLite can't do some changes (like altering a column's type) without extra work.</p>
+<div class="box warn">
+<p class="box-t">Common mistakes</p>
+<ul>
+<li><strong><code>FAILED: Can't locate revision identified by '...'</code></strong>: the database's <code>alembic_version</code> points to a migration file that's missing. Usually a file was deleted or not pulled from Git.</li>
+<li><strong><code>No module named 'models'</code></strong> when running alembic: run it from inside <code>TodoApp</code>, and keep <code>prepend_sys_path = .</code> in <code>alembic.ini</code>.</li>
+<li><strong>Autogenerate made an empty migration</strong>: <code>target_metadata</code> is still <code>None</code>, or <code>models</code> wasn't imported in <code>env.py</code>.</li>
+<li><strong>Editing an old migration that's already been run</strong>: don't. Write a new migration instead; others' databases already ran the old one.</li>
+<li><strong><code>create_all</code> and Alembic fighting</strong>: once you use Alembic, let migrations own the schema. Many projects remove <code>create_all</code> from <code>main.py</code>.</li>
+</ul>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Why didn't restarting the server add the new <code>phone_number</code> column?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The server needs to be reinstalled</button>
+<button class="opt" type="button" data-i="1"><code>create_all</code> only creates missing tables; it never alters existing ones</button>
+<button class="opt" type="button" data-i="2">SQLite doesn't support new columns</button>
+</div><p class="exp" hidden>That gap is exactly what migrations fill.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>alembic upgrade head</code> do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Runs every migration the database hasn't run yet</button>
+<button class="opt" type="button" data-i="1">Creates a new migration file</button>
+<button class="opt" type="button" data-i="2">Deletes all tables and recreates them</button>
+</div><p class="exp" hidden><code>head</code> = the newest migration in the chain.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why <code>nullable=True</code> on the new column?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Phone numbers can't be validated</button>
+<button class="opt" type="button" data-i="1">Existing users have no phone number, so their rows need to allow NULL</button>
+<button class="opt" type="button" data-i="2">Alembic requires it for every column</button>
+</div><p class="exp" hidden>Adding a NOT NULL column to a table with rows fails unless you give a default.</p></div>
+<div class="q" data-correct="1"><p class="qt">How does Alembic know which migrations a database has already run?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It reads the migration file names</button>
+<button class="opt" type="button" data-i="1">It stores the current revision id in an <code>alembic_version</code> table in that database</button>
+<button class="opt" type="button" data-i="2">It asks the developer</button>
+</div><p class="exp" hidden>Each database tracks its own position in the chain.</p></div>
+<div class="q" data-correct="1"><p class="qt">What does <code>down_revision</code> link to?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The next migration</button>
+<button class="opt" type="button" data-i="1">The previous migration in the chain</button>
+<button class="opt" type="button" data-i="2">The database URL</button>
+</div><p class="exp" hidden><code>None</code> means it's the first migration.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Changing a model doesn't change the table. <strong>Migrations</strong> do, without losing data.</li>
+<li>Setup: <code>alembic init alembic</code>, set <code>sqlalchemy.url</code> in <code>alembic.ini</code>, set <code>target_metadata = models.Base.metadata</code> in <code>env.py</code>.</li>
+<li><code>alembic revision -m "..."</code> → fill in <code>upgrade()</code> / <code>downgrade()</code> with <code>op.add_column</code> / <code>op.drop_column</code>.</li>
+<li><code>alembic upgrade head</code> forward, <code>alembic downgrade -1</code> back; <code>alembic_version</code> remembers where the DB is.</li>
+<li>New columns on existing tables: <code>nullable=True</code> (or a default). Migrate first, then ship code that uses it.</li>
+<li><code>--autogenerate</code> writes migrations for you; always read them first.</li>
+</ul>
+</div>

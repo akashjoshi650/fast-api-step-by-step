@@ -869,7 +869,7 @@ Object.assign(window.Demos, {
         <label>role<input data-f="role" value="user"></label><label>expires in (min)<input data-f="min" value="20"></label>
         <label class="wide">SECRET_KEY<input data-f="key" value="197b2c37c391bed93fe80344fe73b806947a65e36206e05a1a23c2fa12702fe3"></label>
       </div>
-      <div class="row" style="margin-top:8px"><button class="dbtn pri" data-make>create_access_token()</button><button class="dbtn" data-tamper>Edit payload: role → admin</button><button class="dbtn" data-wrongkey>Sign with a guessed key</button><button class="dbtn" data-time>Jump 21 minutes ahead</button><button class="dbtn" data-verify>get_current_user()</button></div>
+      <div class="row" style="margin-top:8px"><button class="dbtn pri" data-make>create_access_token()</button><button class="dbtn" data-tamper>Edit payload: role → admin</button><button class="dbtn" data-wrongkey>Sign with a guessed key</button><button class="dbtn" data-time>Jump 21 minutes ahead</button><button class="dbtn" data-verify>get_current_user()</button><button class="dbtn" data-example>Load the example token from section 5</button></div>
       <div class="pane" style="margin-top:10px"><h4>Token</h4><div class="jwttok" data-tok><span class="empty">Press create_access_token().</span></div></div>
       <div class="panes" style="margin-top:10px"><div class="pane"><h4>Header (anyone can read)</h4><pre class="json" data-h>…</pre></div><div class="pane"><h4>Payload (anyone can read)</h4><pre class="json" data-p>…</pre></div></div>
       <div data-out style="margin-top:10px"></div>`);
@@ -908,6 +908,7 @@ Object.assign(window.Demos, {
     el.addEventListener("click", async (e) => {
       if (!crypto.subtle) { $(el, "[data-out]").innerHTML = `<p class="badline">This demo needs https or localhost (WebCrypto).</p>`; return; }
       if (e.target.closest("[data-make]")) { clockSkew = 0; token = await make(f("key")); note = ""; paint(); await verify(); }
+      if (e.target.closest("[data-example]")) { clockSkew = 0; $(el, '[data-f="key"]').value = "197b2c37c391bed93fe80344fe73b806947a65e36206e05a1a23c2fa12702fe3"; token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTg3NjE2MDB9.REbLQiYmfy6aqJaZxq7fPgBTS71s5LsAQtKrt44jHq0"; note = "The hand-built token from section 5 (expires 1 Jan 2027)."; paint(); await verify(); return; }
       if (!token) { if (e.target.closest("button")) $(el, "[data-out]").innerHTML = `<p class="empty">Create a token first.</p>`; return; }
       if (e.target.closest("[data-tamper]")) {
         const [h, p, s] = token.split("."); const pl = JSON.parse(unb64u(p)); pl.role = "admin";
@@ -1093,6 +1094,277 @@ Object.assign(window.Demos, {
     });
     el.addEventListener("input", paint);
     paint();
+  },
+});
+
+
+/* ==================== Projects 3.5 – 5 demos ==================== */
+STATUS[302] = "Found"; STATUS[307] = "Temporary Redirect";
+
+Object.assign(window.Demos, {
+  /* ---------- Alembic: model vs database vs alembic_version ---------- */
+  alembic(el) {
+    const REVS = [
+      { id: "aeff25f89db0", msg: "create phone number for user col", down: null, col: "phone_number", up: "op.add_column('users', sa.Column('phone_number', sa.String(), nullable=True))", dn: "op.drop_column('users', 'phone_number')" },
+      { id: "5c1e9b7d2a40", msg: "add city to users (example)", down: "aeff25f89db0", col: "city", up: "op.add_column('users', sa.Column('city', sa.String(), nullable=True))", dn: "op.drop_column('users', 'city')" },
+    ];
+    let S;
+    const reset = () => { S = { model: new Set(), dbCols: ["id", "username", "email", "role"], at: null, revs: 0, created: true }; };
+    reset();
+    frame(el, "migrations step by step", "Add a column to the model, try restarting, then write and run migrations. Watch the real table, the model and <code>alembic_version</code>.",
+      `<div class="row">
+        <button class="dbtn" data-a="model">1 · Add phone_number to Users model</button>
+        <button class="dbtn" data-a="restart">Restart server (create_all)</button>
+        <button class="dbtn" data-a="get">GET /user/</button>
+        <button class="dbtn" data-a="rev">alembic revision -m "…"</button>
+        <button class="dbtn pri" data-a="up">alembic upgrade head</button>
+        <button class="dbtn" data-a="down">alembic downgrade -1</button>
+        <button class="dbtn" data-a="cur">alembic current</button>
+        <button class="dbtn" data-a="hist">alembic history</button>
+        <button class="dbtn" data-a="reset">Reset</button>
+      </div>
+      <div class="panes">
+        <div class="pane"><h4>models.py · class Users</h4><pre class="codeview" data-model></pre><h4 style="margin-top:10px">alembic/versions/</h4><div data-files></div></div>
+        <div class="pane"><h4>Database: users table</h4><div data-tbl></div><h4 style="margin-top:10px">alembic_version table</h4><div data-ver></div></div>
+      </div>
+      <div class="term" data-term style="height:150px;margin-top:10px"></div>`);
+    const term = makeTerm($(el, "[data-term]"));
+    const rows = [["1", "akash", "akash@mail.com", "admin"], ["2", "riya", "riya@mail.com", "user"]];
+    const paint = () => {
+      const mcols = ["id", "username", "email", "role", ...["phone_number", "city"].filter((c) => S.model.has(c))];
+      $(el, "[data-model]").innerHTML = mcols.map((c) => `<span class="cl ${S.dbCols.includes(c) ? "" : "on"}">    ${esc(c)} = Column(${c === "id" ? "Integer, primary_key=True" : "String"})${S.dbCols.includes(c) ? "" : "   # not in the DB yet!"}</span>`).join("");
+      $(el, "[data-files]").innerHTML = S.revs ? REVS.slice(0, S.revs).map((r) => `<div class="hashrow"><code>${esc(r.id)}_${esc(r.msg.replace(/\W+/g, "_").replace(/_+$/, "").toLowerCase())}.py</code><small>revision = '${r.id}' · down_revision = ${r.down ? `'${r.down}'` : "None"}<br>upgrade(): ${esc(r.up)}<br>downgrade(): ${esc(r.dn)}</small></div>`).join("") : `<span class="empty">No migrations yet.</span>`;
+      $(el, "[data-tbl]").innerHTML = `<div class="sqltable"><table><thead><tr>${S.dbCols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${S.dbCols.map((c, i) => `<td>${i < 4 ? esc(r[i]) : '<i class="empty">NULL</i>'}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="empty" style="margin:6px 0 0">The 2 existing users are never deleted.</p>`;
+      $(el, "[data-ver]").innerHTML = `<div class="sqltable"><table><thead><tr><th>version_num</th></tr></thead><tbody><tr><td>${S.at ? esc(S.at) : '<i class="empty">(empty: no migrations applied)</i>'}</td></tr></tbody></table></div>`;
+    };
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-a]"); if (!b) return;
+      const a = b.dataset.a;
+      if (a === "reset") { reset(); term.clear(); term.out("Fresh start: todosapp.db has users(id, username, email, role).", "dim"); }
+      if (a === "model") {
+        const next = !S.model.has("phone_number") ? "phone_number" : !S.model.has("city") ? "city" : null;
+        if (next) { S.model.add(next); term.out(`# models.py: added  ${next} = Column(String)`, "dim"); b.textContent = S.model.has("city") ? "Model has both columns" : "2 · Add city to Users model"; }
+      }
+      if (a === "restart") {
+        term.cmd("uvicorn main:app --reload"); term.out("INFO:     Application startup complete.", "ok");
+        const missing = [...S.model].filter((c) => !S.dbCols.includes(c));
+        term.out(missing.length ? `create_all: table "users" already exists → skipped. Still missing: ${missing.join(", ")}` : "create_all: all tables exist → nothing to do.", missing.length ? "bad" : "dim");
+      }
+      if (a === "get") {
+        term.cmd("GET /user/");
+        const missing = [...S.model].filter((c) => !S.dbCols.includes(c));
+        if (missing.length) term.out(`500 Internal Server Error\nsqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such column: users.${missing[0]}`, "bad");
+        else term.out(`200 OK  {"id": 1, "username": "akash", ...${S.dbCols.slice(4).map((c) => `, "${c}": null`).join("")}}`, "ok");
+      }
+      if (a === "rev") {
+        if (S.revs >= REVS.length) term.out("(demo has two migrations; that's enough to see the chain)", "dim");
+        else if (!S.model.has(REVS[S.revs].col)) term.out(`Add ${REVS[S.revs].col} to the model first (button ${S.revs + 1}).`, "dim");
+        else { const r = REVS[S.revs]; term.cmd(`alembic revision -m "${r.msg}"`); term.out(`Generating alembic/versions/${r.id}_….py ...  done`, "ok"); term.out("(then fill in upgrade() and downgrade())", "dim"); S.revs++; }
+      }
+      if (a === "up") {
+        term.cmd("alembic upgrade head");
+        const idx = S.at ? REVS.findIndex((r) => r.id === S.at) + 1 : 0;
+        if (idx >= S.revs) term.out(S.revs ? "INFO  [alembic.runtime.migration] (already at head: nothing to do)" : "No migration files yet. Run alembic revision first.", "dim");
+        for (let i = idx; i < S.revs; i++) { const r = REVS[i]; term.out(`INFO  [alembic.runtime.migration] Running upgrade ${r.down || ""} -> ${r.id}, ${r.msg}`, "ok"); S.dbCols.push(r.col); S.at = r.id; }
+      }
+      if (a === "down") {
+        term.cmd("alembic downgrade -1");
+        if (!S.at) term.out("Nothing to downgrade: the database is at base.", "dim");
+        else { const i = REVS.findIndex((r) => r.id === S.at); const r = REVS[i]; term.out(`INFO  [alembic.runtime.migration] Running downgrade ${r.id} -> ${r.down || ""}, ${r.msg}`, "ok"); S.dbCols = S.dbCols.filter((c) => c !== r.col); S.at = r.down; }
+      }
+      if (a === "cur") { term.cmd("alembic current"); term.out(S.at ? `${S.at}${REVS.findIndex((r) => r.id === S.at) === S.revs - 1 ? " (head)" : ""}` : "(nothing: database is at base)", "ok"); }
+      if (a === "hist") { term.cmd("alembic history"); if (!S.revs) term.out("(no migrations)", "dim"); REVS.slice(0, S.revs).reverse().forEach((r, k) => term.out(`${r.down || "<base>"} -> ${r.id}${k === 0 ? " (head)" : ""}, ${r.msg}`, "ok")); }
+      paint();
+    });
+    term.out("todosapp.db has users(id, username, email, role) and 2 users. Start with button 1.", "dim");
+    paint();
+  },
+
+  /* ---------- pytest: dependency overrides and fixture cleanup ---------- */
+  overrides(el) {
+    frame(el, "what the overrides and fixtures do", "Run <code>test_read_all_authenticated</code> with and without each piece of <code>utils.py</code>. Each run starts from what the last run left behind.",
+      `<div class="panes">
+        <div class="pane"><h4>test_todos.py</h4><pre class="codeview" data-code></pre>
+          <div class="row" style="margin-top:8px"><label class="tick"><input type="checkbox" data-o="db" checked> override get_db</label><label class="tick"><input type="checkbox" data-o="user" checked> override get_current_user</label><label class="tick"><input type="checkbox" data-o="clean" checked> fixture cleans up after yield</label></div>
+          <div class="row" style="margin-top:8px"><button class="dbtn pri" data-run>pytest -v</button><button class="dbtn" data-reset>Reset databases</button></div>
+        </div>
+        <div class="pane"><h4>testdb.db · todos</h4><div data-test></div><h4 style="margin-top:10px">todosapp.db (your real data) · todos</h4><div data-real></div></div>
+      </div>
+      <div class="term" data-term style="height:170px;margin-top:10px"></div>`);
+    const term = makeTerm($(el, "[data-term]"));
+    let test, real;
+    const reset = () => { test = []; real = [{ id: 1, title: "Pay electricity bill", owner_id: 1 }, { id: 2, title: "Book train tickets", owner_id: 1 }]; };
+    reset();
+    const on = (k) => $(el, `[data-o="${k}"]`).checked;
+    const T = (rows) => `<div class="sqltable"><table><thead><tr><th>id</th><th>title</th><th>owner_id</th></tr></thead><tbody>${rows.map((r) => `<tr class="${r.fresh ? "mine" : ""}"><td>${r.id}</td><td>${esc(r.title)}</td><td>${r.owner_id}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">empty</td></tr>`}</tbody></table></div>`;
+    const paint = () => {
+      $(el, "[data-code]").innerHTML = [
+        [on("db"), "app.dependency_overrides[get_db] = override_get_db"],
+        [on("user"), "app.dependency_overrides[get_current_user] = override_get_current_user"],
+        [true, ""], [true, "def test_read_all_authenticated(test_todo):"], [true, '    response = client.get("/")'],
+        [true, "    assert response.status_code == 200"], [true, "    assert response.json() == [{'id': 1, 'title': 'Learn to code!', ...}]"],
+      ].map(([keep, l]) => `<span class="cl ${keep ? "" : "struck"}">${esc(l) || " "}</span>`).join("");
+      $(el, "[data-test]").innerHTML = T(test); $(el, "[data-real]").innerHTML = T(real);
+    };
+    el.addEventListener("change", paint);
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-reset]")) { reset(); term.clear(); term.out("Both databases reset.", "dim"); paint(); return; }
+      if (!e.target.closest("[data-run]")) return;
+      const target = on("db") ? test : real; const dbName = on("db") ? "testdb.db" : "todosapp.db";
+      [...test, ...real].forEach((r) => delete r.fresh);
+      const id = target.length ? Math.max(...target.map((r) => r.id)) + 1 : 1;
+      target.push({ id, title: "Learn to code!", owner_id: 1, fresh: true });
+      term.cmd("pytest -v TodoApp/test/test_todos.py::test_read_all_authenticated");
+      term.out(`fixture test_todo: INSERT INTO todos … in ${dbName} → id ${id}`, on("db") ? "dim" : "bad");
+      let fail = null;
+      if (!on("user")) fail = ["assert 401 == 200", "No override for get_current_user, so OAuth2PasswordBearer wanted a real token → 401 Not authenticated."];
+      else {
+        const got = target.filter((r) => r.owner_id === 1);
+        if (got.length !== 1 || got[0].id !== 1) fail = [`assert [${got.map((r) => `{'id': ${r.id}, ...}`).join(", ")}] == [{'id': 1, 'title': 'Learn to code!', ...}]`, on("db") ? "Leftover rows from an earlier run are still in testdb.db, so the ids and the list don't match." : "The request read your REAL database, which has other todos."];
+      }
+      if (fail) { term.out("test_todos.py::test_read_all_authenticated FAILED", "bad"); term.out("E   " + fail[0], "bad"); term.out("    " + fail[1], "dim"); }
+      else { term.out("test_todos.py::test_read_all_authenticated PASSED", "ok"); }
+      if (on("clean")) { target.splice(0, target.length); term.out(`fixture test_todo teardown: DELETE FROM todos in ${dbName}`, on("db") ? "dim" : "bad"); }
+      else term.out("fixture test_todo: no cleanup → the row stays for the next run", "dim");
+      if (!on("db")) term.out(on("clean") ? "⚠ The cleanup ran on todosapp.db: it just deleted ALL your real todos!" : "⚠ A test row was written into your real database.", "bad");
+      term.out(fail ? "======= 1 failed in 0.21s =======" : "======= 1 passed in 0.19s =======", fail ? "bad" : "ok");
+      paint();
+    });
+    term.out("All three ticked = the course's setup. Run it, then untick things and run again.", "dim");
+    paint();
+  },
+
+  /* ---------- Jinja2: a small template renderer ---------- */
+  jinja(el) {
+    const PRE = [
+      ["todo.html rows", `{% for todo in todos %}
+{% if todo.complete == False %}
+<tr><td>{{ loop.index }}</td><td>{{ todo.title }}</td></tr>
+{% else %}
+<tr class="done"><td>{{ loop.index }}</td><td><s>{{ todo.title }}</s></td></tr>
+{% endif %}
+{% endfor %}`],
+      ["navbar if user", `<nav>
+  <b>Todo App</b>
+  {% if user %}
+  <a href="/todos/todo-page">Home</a> · Hello {{ user.username }}! <a>Logout</a>
+  {% else %}
+  <a href="/auth/login-page">Login</a>
+  {% endif %}
+</nav>`],
+      ["edit form select", `<label>Title <input value="{{ todo.title }}"></label>
+<select>
+{% for p in priorities %}
+  <option {% if todo.priority == p %}selected{% endif %}>{{ p }}</option>
+{% endfor %}
+</select>`],
+      ["escaping", `<p>Title: {{ todo.title }}</p>`],
+    ];
+    const DATA = [
+      { todos: [{ id: 1, title: "Go to the store", complete: false }, { id: 2, title: "Cut the lawn", complete: true }, { id: 3, title: "Feed the dog", complete: false }] },
+      { user: { username: "akash", id: 1, user_role: "admin" } },
+      { todo: { id: 2, title: "Cut the lawn", priority: 3 }, priorities: [1, 2, 3, 4, 5] },
+      { todo: { title: "<script>alert('hacked')</script>" } },
+    ];
+    frame(el, "Jinja2 templates", "Pick an example, edit the template or the data, and see the HTML Jinja would send. (A small Jinja-style renderer: {{ }}, for, if/else, loop.index.)",
+      `<div class="row">${PRE.map((p, i) => `<button class="dbtn chipbtn ${i ? "" : "pri"}" data-pre="${i}">${esc(p[0])}</button>`).join("")}</div>
+      <div class="panes"><div class="pane"><h4>Template</h4><textarea class="bodyta" data-t spellcheck="false" style="min-height:190px"></textarea></div>
+      <div class="pane"><h4>Context: the dict passed to TemplateResponse</h4><textarea class="bodyta" data-d spellcheck="false" style="min-height:190px"></textarea></div></div>
+      <div class="panes" style="margin-top:10px"><div class="pane"><h4>HTML sent to the browser</h4><pre class="json" data-out></pre></div><div class="pane"><h4>What the browser shows</h4><div class="jpreview" data-prev></div></div></div>`);
+    const ta = $(el, "[data-t]"), da = $(el, "[data-d]");
+    const get = (ctx, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), ctx);
+    const val = (ctx, x) => { x = x.trim(); if (/^-?\d+(\.\d+)?$/.test(x)) return Number(x); if (/^(True|true)$/.test(x)) return true; if (/^(False|false)$/.test(x)) return false; if (/^None$/.test(x)) return null; const m = x.match(/^['"](.*)['"]$/); if (m) return m[1]; return get(ctx, x); };
+    const cond = (ctx, c) => { c = c.trim(); if (c.startsWith("not ")) return !cond(ctx, c.slice(4)); const m = c.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/); if (!m) return !!val(ctx, c) && !(Array.isArray(val(ctx, c)) && !val(ctx, c).length); const a = val(ctx, m[1]), b = val(ctx, m[3]); return { "==": a === b, "!=": a !== b, ">": a > b, "<": a < b, ">=": a >= b, "<=": a <= b }[m[2]]; };
+    const parse = (src) => {
+      const toks = src.split(/(\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\})/).filter((t) => t !== "");
+      let i = 0;
+      const block = (ends) => {
+        const out = [];
+        while (i < toks.length) {
+          const t = toks[i];
+          const tag = t.match(/^\{%\s*(\w+)\s*([\s\S]*?)\s*%\}$/);
+          if (tag && ends.includes(tag[1])) return { nodes: out, end: tag[1] };
+          i++;
+          if (t.startsWith("{{")) out.push({ v: t.slice(2, -2) });
+          else if (tag && tag[1] === "for") { const m = tag[2].match(/^(\w+)\s+in\s+(.+)$/); if (!m) throw new Error("bad for: " + tag[2]); const body = block(["endfor"]); if (body.end !== "endfor") throw new Error("missing {% endfor %}"); i++; out.push({ for: m[1], in: m[2], body: body.nodes }); }
+          else if (tag && tag[1] === "if") { const yes = block(["else", "endif"]); let no = []; if (yes.end === "else") { i++; const r = block(["endif"]); if (r.end !== "endif") throw new Error("missing {% endif %}"); no = r.nodes; } else if (yes.end !== "endif") throw new Error("missing {% endif %}"); i++; out.push({ if: tag[2], yes: yes.nodes, no }); }
+          else if (tag) throw new Error(`unknown tag {% ${tag[1]} %}`);
+          else out.push({ t });
+        }
+        return { nodes: out, end: null };
+      };
+      const r = block([]); return r.nodes;
+    };
+    const render = (nodes, ctx) => nodes.map((n) => {
+      if (n.t !== undefined) return n.t;
+      if (n.v !== undefined) { const v = val(ctx, n.v); return v == null ? "" : esc(String(v === true ? "True" : v === false ? "False" : v)); }
+      if (n.for) { const list = val(ctx, n.in) || []; return list.map((item, k) => render(n.body, { ...ctx, [n.for]: item, loop: { index: k + 1, index0: k, first: k === 0, last: k === list.length - 1 } })).join(""); }
+      if (n.if !== undefined) return render(cond(ctx, n.if) ? n.yes : n.no, ctx);
+      return "";
+    }).join("");
+    const run = () => {
+      let ctx;
+      try { ctx = JSON.parse(da.value); } catch { $(el, "[data-out]").textContent = "Context isn't valid JSON."; return; }
+      try {
+        const html = render(parse(ta.value), ctx).replace(/\n\s*\n/g, "\n").trim();
+        $(el, "[data-out]").textContent = html;
+        $(el, "[data-prev]").innerHTML = /<tr/.test(html) ? `<table>${html}</table>` : html;
+      } catch (e) { $(el, "[data-out]").textContent = "TemplateSyntaxError: " + e.message; $(el, "[data-prev]").innerHTML = ""; }
+    };
+    const load = (i) => { ta.value = PRE[i][1]; da.value = J(DATA[i]); run(); };
+    el.addEventListener("click", (e) => { const p = e.target.closest("[data-pre]"); if (p) { el.querySelectorAll("[data-pre]").forEach((x) => x.classList.toggle("pri", x === p)); load(Number(p.dataset.pre)); } });
+    ta.addEventListener("input", run); da.addEventListener("input", run);
+    load(0);
+  },
+
+  /* ---------- browser ↔ server: cookies, redirects and fetch ---------- */
+  cookieflow(el) {
+    const TOK = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTg3NjE2MDB9.REbLQiYmfy6aqJaZxq7fPgBTS71s5LsAQtKrt44jHq0";
+    const short = TOK.slice(0, 22) + "…";
+    const STEPS = [
+      { t: "Open the site", url: "/", req: "GET / HTTP/1.1", cookie: false, res: "HTTP/1.1 302 Found\nlocation: /todos/todo-page", note: "main.py's @app.get(\"/\") returns RedirectResponse to the todo page.", page: "…redirecting" },
+      { t: "Follow the redirect", url: "/todos/todo-page", req: "GET /todos/todo-page HTTP/1.1", cookie: false, res: "HTTP/1.1 302 Found\nlocation: /auth/login-page\nset-cookie: access_token=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/", note: "No access_token cookie → get_current_user(None) raises → except → redirect_to_login(), which also deletes the cookie.", page: "…redirecting" },
+      { t: "Login page", url: "/auth/login-page", req: "GET /auth/login-page HTTP/1.1", cookie: false, res: "HTTP/1.1 200 OK\ncontent-type: text/html\n\n<!DOCTYPE html> … <form id=\"loginForm\"> …", note: "render_login_page: templates.TemplateResponse(\"login.html\", {\"request\": request}).", page: "login" },
+      { t: "Submit the form (fetch)", url: "/auth/login-page", req: "POST /auth/token HTTP/1.1\ncontent-type: application/x-www-form-urlencoded\n\nusername=akash&password=secret123", cookie: false, res: `HTTP/1.1 200 OK\ncontent-type: application/json\n\n{"access_token": "${short}", "token_type": "bearer"}`, note: "base.js sends the form fields with fetch (no page reload). authenticate_user + create_access_token.", page: "login" },
+      { t: "Save the cookie", url: "/auth/login-page", req: "(no request: JavaScript in the browser)\ndocument.cookie = `access_token=${data.access_token}; path=/`", setCookie: true, res: "", note: "The JWT is now in the browser's cookie jar for this site. The browser will attach it to every request automatically.", page: "login" },
+      { t: "Go to the todo page", url: "/todos/todo-page", req: "GET /todos/todo-page HTTP/1.1", cookie: true, res: "HTTP/1.1 200 OK\ncontent-type: text/html\n\n<table> <tr><td>1</td><td>Go to the store</td> … </table>", note: "render_todo_page reads request.cookies.get('access_token'), verifies the JWT, queries YOUR todos, renders todo.html with {todos, user}.", page: "list" },
+      { t: "Add a todo (fetch)", url: "/todos/add-todo-page", req: `POST /todos/todo HTTP/1.1\ncontent-type: application/json\nauthorization: Bearer ${short}\n\n{"title": "Learn Jinja", "description": "Templates", "priority": 4, "complete": false}`, cookie: true, res: "HTTP/1.1 201 Created", note: "The JSON API wants a Bearer header, so base.js reads the cookie with getCookie() and puts it in Authorization.", page: "added" },
+      { t: "Log out", url: "/auth/login-page", req: "(JavaScript) logout(): set every cookie's expiry to 1970, then go to /auth/login-page\n\nGET /auth/login-page HTTP/1.1", clearCookie: true, cookie: false, res: "HTTP/1.1 200 OK  (login.html)", note: "The browser forgets the token. The JWT itself would still be valid until exp, but nobody has it any more.", page: "login" },
+    ];
+    frame(el, "a login, request by request", "Press <b>Next</b> to follow the browser and the server through a full login. Watch the address bar, the cookie jar and every request.",
+      `<div class="row"><button class="dbtn pri" data-next>Next ▶</button><button class="dbtn" data-reset>Start over</button><span class="whoami" data-step></span></div>
+      <div class="panes">
+        <div class="pane"><h4>Browser</h4><div class="fakebrowser"><div class="bar"><span data-url>about:blank</span></div><div class="view" data-view><span class="empty">Press Next.</span></div></div>
+          <h4 style="margin-top:10px">Cookie jar (127.0.0.1)</h4><div data-jar></div></div>
+        <div class="pane"><h4>Request</h4><pre class="json" data-req>…</pre><h4 style="margin-top:10px">Response</h4><pre class="json" data-res>…</pre><p class="empty" data-note></p></div>
+      </div>`);
+    let i = -1, jar = false;
+    const pageHtml = (p) => ({
+      login: `<div class="mini-nav">Todo App</div><div class="mini-card"><b>Login</b><div class="mini-in">akash</div><div class="mini-in">••••••••</div><span class="mini-btn">Login</span></div>`,
+      list: `<div class="mini-nav">Todo App · Home <span style="float:right">Logout</span></div><div class="mini-card"><b>Your Todo's!</b><div>1 · Go to the store</div><div>2 · <s>Cut the lawn</s></div><span class="mini-btn">Add a new todo!</span></div>`,
+      added: `<div class="mini-nav">Todo App · Home <span style="float:right">Logout</span></div><div class="mini-card"><b>Make a new todo</b><div class="mini-in">Learn Jinja</div><div class="mini-in">Templates</div><span class="mini-btn">Add new todo</span> <small>✓ saved, form cleared</small></div>`,
+    }[p] || `<span class="empty">${esc(p)}</span>`);
+    const paint = () => {
+      const s = STEPS[i];
+      $(el, "[data-step]").textContent = s ? `Step ${i + 1} of ${STEPS.length}: ${s.t}` : "";
+      if (!s) return;
+      if (s.setCookie) jar = true; if (s.clearCookie) jar = false;
+      $(el, "[data-url]").textContent = "http://127.0.0.1:8000" + s.url;
+      $(el, "[data-view]").innerHTML = pageHtml(s.page);
+      $(el, "[data-jar]").innerHTML = jar ? `<code class="pendsql">access_token = ${esc(short)}   path=/</code>` : `<span class="empty">empty</span>`;
+      let reqTxt = s.req;
+      const lines = s.req.split("\n");
+      const k = lines.findIndex((l) => /^(GET|POST|PUT|DELETE) \S+ HTTP\/1\.1$/.test(l));
+      if (k > -1) { const extra = ["host: 127.0.0.1:8000"]; if (s.cookie && jar) extra.push(`cookie: access_token=${short}`); lines.splice(k + 1, 0, ...extra); reqTxt = lines.join("\n"); }
+      $(el, "[data-req]").textContent = reqTxt;
+      $(el, "[data-res]").textContent = s.res || "(none)";
+      $(el, "[data-note]").textContent = s.note;
+    };
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-reset]")) { i = -1; jar = false; $(el, "[data-view]").innerHTML = `<span class="empty">Press Next.</span>`; $(el, "[data-url]").textContent = "about:blank"; $(el, "[data-jar]").innerHTML = `<span class="empty">empty</span>`; $(el, "[data-req]").textContent = "…"; $(el, "[data-res]").textContent = "…"; $(el, "[data-note]").textContent = ""; $(el, "[data-step]").textContent = ""; }
+      if (e.target.closest("[data-next]")) { if (i >= STEPS.length - 1) { i = -1; jar = false; } i++; paint(); }
+    });
+    $(el, "[data-jar]").innerHTML = `<span class="empty">empty</span>`;
   },
 });
 

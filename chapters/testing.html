@@ -1,0 +1,505 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>Why we write tests, and the difference between <strong>unit</strong> and <strong>integration</strong> tests</li>
+<li><strong>pytest</strong> from zero: test files, <code>assert</code>, running tests, reading the output</li>
+<li><strong>Fixtures</strong>: setup and cleanup with <code>@pytest.fixture</code> and <code>yield</code></li>
+<li><strong>TestClient</strong>: calling your API in a test without starting Uvicorn</li>
+<li>A separate <strong>test database</strong>, and <code>app.dependency_overrides</code> to swap <code>get_db</code> and <code>get_current_user</code></li>
+<li>Every test file of the Todo app, line by line, plus async tests and <code>pytest.raises</code></li>
+</ul>
+</div>
+<p>This is <strong>Project 4</strong> of the course: the Todo app gets a full test suite. Tests are what let you change code later without being scared of breaking something, and interviewers love to ask about them.</p>
+<h2 id="testing--1-why-test">1. Why test?</h2>
+<p>Every time you change the Todo app, you'd have to open /docs and click through ~15 endpoints by hand to check nothing broke. Tests do that clicking for you in a second, every time.</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Tests</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Unit test</strong></td>
+<td>one small piece on its own</td>
+<td><code>authenticate_user('akash', 'wrong', db)</code> returns <code>False</code></td>
+</tr>
+<tr>
+<td><strong>Integration test</strong></td>
+<td>pieces working together through the real app</td>
+<td><code>POST /todo</code> with JSON → 201 → the row is really in the database</td>
+</tr>
+</tbody>
+</table>
+<div class="box analogy">
+<p class="box-t">Think of it like a car factory</p>
+<p>A unit test checks one part on the bench: does this brake pad grip? An integration test puts the car on the track: press the pedal, does the car stop? You want both: the bench finds which part is broken, the track proves the whole thing works.</p>
+</div>
+<h2 id="testing--2-folder-changes-for-project-4">2. Folder changes for Project 4</h2>
+<p>To let tests import the app, Project 4 turns <code>TodoApp</code> into a proper package with <strong>relative imports</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># main.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.routers</span><span class="w"> </span><span class="kn">import</span> <span class="n">auth</span><span class="p">,</span> <span class="n">todos</span><span class="p">,</span> <span class="n">admin</span><span class="p">,</span> <span class="n">users</span>
+
+<span class="c1"># models.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+
+<span class="c1"># routers/todos.py (and the others)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Todos</span>          <span class="c1"># two dots = the folder above routers/</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..database</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionLocal</span>
+</code></pre></div>
+
+<p>Because of the dots, you now run things from the folder <strong>above</strong> <code>TodoApp</code> (<code>Project 4</code>):</p>
+<div class="hl"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"Project 4"</span>
+uvicorn<span class="w"> </span>TodoApp.main:app<span class="w"> </span>--reload
+pytest
+</code></pre></div>
+
+<p><code>main.py</code> also gets a tiny endpoint that's handy for tests and for servers checking the app is alive:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/healthy"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">health_check</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s1">'status'</span><span class="p">:</span> <span class="s1">'Healthy'</span><span class="p">}</span>
+</code></pre></div>
+
+<p>The tests live in a new package:</p>
+<div class="hl"><pre><span></span><code>Project 4/
+└── TodoApp/
+    ├── main.py, models.py, database.py, routers/...
+    └── test/
+        ├── __init__.py
+        ├── utils.py          ← shared setup: test DB, overrides, fixtures
+        ├── test_example.py   ← pytest basics
+        ├── test_main.py      ← /healthy
+        ├── test_todos.py
+        ├── test_admin.py
+        ├── test_users.py
+        └── test_auth.py
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>pytest<span class="w"> </span>httpx<span class="w"> </span>pytest-asyncio
+</code></pre></div>
+
+<ul>
+<li><strong><code>pytest</code></strong>: the test runner.</li>
+<li><strong><code>httpx</code></strong>: FastAPI's <code>TestClient</code> is built on it.</li>
+<li><strong><code>pytest-asyncio</code></strong>: lets you test <code>async def</code> functions.</li>
+</ul>
+<h2 id="testing--3-pytest-basics">3. pytest basics</h2>
+<p>pytest finds files named <strong><code>test_*.py</code></strong> and runs every function named <strong><code>test_*</code></strong> in them. Inside, you use plain <strong><code>assert</code></strong>: if the condition is false, the test fails.</p>
+<div class="hl"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_equal_or_not_equal</span><span class="p">():</span>
+    <span class="k">assert</span> <span class="mi">3</span> <span class="o">==</span> <span class="mi">3</span>
+    <span class="k">assert</span> <span class="mi">3</span> <span class="o">!=</span> <span class="mi">1</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_is_instance</span><span class="p">():</span>
+    <span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="s1">'this is a string'</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="s1">'10'</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_boolean</span><span class="p">():</span>
+    <span class="n">validated</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">assert</span> <span class="n">validated</span> <span class="ow">is</span> <span class="kc">True</span>
+    <span class="k">assert</span> <span class="p">(</span><span class="s1">'hello'</span> <span class="o">==</span> <span class="s1">'world'</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">False</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_greater_and_less_than</span><span class="p">():</span>
+    <span class="k">assert</span> <span class="mi">7</span> <span class="o">&gt;</span> <span class="mi">3</span>
+    <span class="k">assert</span> <span class="mi">4</span> <span class="o">&lt;</span> <span class="mi">10</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_list</span><span class="p">():</span>
+    <span class="n">num_list</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+    <span class="n">any_list</span> <span class="o">=</span> <span class="p">[</span><span class="kc">False</span><span class="p">,</span> <span class="kc">False</span><span class="p">]</span>
+    <span class="k">assert</span> <span class="mi">1</span> <span class="ow">in</span> <span class="n">num_list</span>
+    <span class="k">assert</span> <span class="mi">7</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">num_list</span>
+    <span class="k">assert</span> <span class="nb">all</span><span class="p">(</span><span class="n">num_list</span><span class="p">)</span>        <span class="c1"># every item is truthy</span>
+    <span class="k">assert</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">any_list</span><span class="p">)</span>    <span class="c1"># no item is truthy</span>
+</code></pre></div>
+
+<p>Run them:</p>
+<div class="hl"><pre><span></span><code>pytest<span class="w">                       </span><span class="c1"># everything</span>
+pytest<span class="w"> </span>-v<span class="w">                    </span><span class="c1"># one line per test, with names</span>
+pytest<span class="w"> </span>TodoApp/test/test_todos.py<span class="w">              </span><span class="c1"># one file</span>
+pytest<span class="w"> </span>TodoApp/test/test_todos.py::test_create_todo<span class="w">   </span><span class="c1"># one test</span>
+pytest<span class="w"> </span>-k<span class="w"> </span><span class="s2">"password"</span><span class="w">         </span><span class="c1"># tests whose name contains "password"</span>
+pytest<span class="w"> </span>-x<span class="w">                    </span><span class="c1"># stop at the first failure</span>
+</code></pre></div>
+
+<p>Output: a <strong><code>.</code></strong> for each pass, <strong><code>F</code></strong> for a failure, and at the end a summary like <code>25 passed in 1.8s</code>. For a failure, pytest shows the line and both values, e.g. <code>assert 404 == 200</code>.</p>
+<div class="box tip">
+<p class="box-t">A sneaky bug in the course&#x27;s test_example.py</p>
+<div class="hl"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_type</span><span class="p">():</span>
+    <span class="k">assert</span> <span class="nb">type</span><span class="p">(</span><span class="s1">'Hello'</span> <span class="ow">is</span> <span class="nb">str</span><span class="p">)</span>
+</code></pre></div>
+
+<p><code>'Hello' is str</code> is <code>False</code>, and <code>type(False)</code> is the class <code>bool</code>, which is always truthy, so this test <strong>can never fail</strong>. What was meant is <code>assert type('Hello') is str</code>. A good reminder: a test that can't fail tests nothing.</p>
+</div>
+<h2 id="testing--4-fixtures-shared-setup">4. Fixtures: shared setup</h2>
+<p>A <strong>fixture</strong> is a function that prepares something a test needs. A test asks for it by having an argument with the fixture's name:</p>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">first_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">last_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">major</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">years</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">first_name</span> <span class="o">=</span> <span class="n">first_name</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last_name</span> <span class="o">=</span> <span class="n">last_name</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">major</span> <span class="o">=</span> <span class="n">major</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">years</span> <span class="o">=</span> <span class="n">years</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_employee</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">Student</span><span class="p">(</span><span class="s1">'John'</span><span class="p">,</span> <span class="s1">'Doe'</span><span class="p">,</span> <span class="s1">'Computer Science'</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_person_initialization</span><span class="p">(</span><span class="n">default_employee</span><span class="p">):</span>
+    <span class="k">assert</span> <span class="n">default_employee</span><span class="o">.</span><span class="n">first_name</span> <span class="o">==</span> <span class="s1">'John'</span><span class="p">,</span> <span class="s1">'First name should be John'</span>
+    <span class="k">assert</span> <span class="n">default_employee</span><span class="o">.</span><span class="n">last_name</span> <span class="o">==</span> <span class="s1">'Doe'</span><span class="p">,</span> <span class="s1">'Last name should be Doe'</span>
+    <span class="k">assert</span> <span class="n">default_employee</span><span class="o">.</span><span class="n">major</span> <span class="o">==</span> <span class="s1">'Computer Science'</span>
+    <span class="k">assert</span> <span class="n">default_employee</span><span class="o">.</span><span class="n">years</span> <span class="o">==</span> <span class="mi">3</span>
+</code></pre></div>
+
+<ul>
+<li>pytest sees the argument <code>default_employee</code>, runs the fixture with that name, and passes in what it returns. Every test gets a <strong>fresh</strong> one.</li>
+<li>The text after the comma in <code>assert x, 'message'</code> is printed when it fails.</li>
+<li>With <strong><code>yield</code></strong> instead of <code>return</code>, code after the <code>yield</code> runs <strong>after</strong> the test: perfect for cleanup (section 7).</li>
+</ul>
+<h2 id="testing--5-testclient-calling-the-api-in-a-test">5. TestClient: calling the API in a test</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..main</span><span class="w"> </span><span class="kn">import</span> <span class="n">app</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">status</span>
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_return_health_check</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/healthy"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'status'</span><span class="p">:</span> <span class="s1">'Healthy'</span><span class="p">}</span>
+</code></pre></div>
+
+<p><strong><code>TestClient(app)</code></strong> sends requests straight into your app in memory: no Uvicorn, no network, no port. It has <code>.get</code>, <code>.post(json=...)</code>, <code>.put</code>, <code>.delete</code>, and the response has <code>.status_code</code> and <code>.json()</code>.</p>
+<h2 id="testing--6-a-separate-test-database">6. A separate test database</h2>
+<p>Tests create and delete data. They must <strong>never</strong> touch your real <code>todosapp.db</code>. <code>test/utils.py</code> makes a separate SQLite file:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_engine</span><span class="p">,</span> <span class="n">text</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaticPool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">sessionmaker</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..main</span><span class="w"> </span><span class="kn">import</span> <span class="n">app</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Todos</span><span class="p">,</span> <span class="n">Users</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..routers.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">bcrypt_context</span>
+
+<span class="n">SQLALCHEMY_DATABASE_URL</span> <span class="o">=</span> <span class="s2">"sqlite:///./testdb.db"</span>
+
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span>
+    <span class="n">SQLALCHEMY_DATABASE_URL</span><span class="p">,</span>
+    <span class="n">connect_args</span><span class="o">=</span><span class="p">{</span><span class="s2">"check_same_thread"</span><span class="p">:</span> <span class="kc">False</span><span class="p">},</span>
+    <span class="n">poolclass</span><span class="o">=</span><span class="n">StaticPool</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">TestingSessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+
+<span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>testdb.db</code></strong>: a throwaway database just for tests.</li>
+<li><strong><code>poolclass=StaticPool</code></strong>: use <strong>one</strong> shared connection for everything. The test code and the app (running inside TestClient) then see the same data straight away.</li>
+<li><strong><code>create_all</code></strong> builds the <code>users</code> and <code>todos</code> tables in the test database.</li>
+</ul>
+<h2 id="testing--7-dependency-overrides-swapping-the-real-pieces">7. dependency_overrides: swapping the real pieces</h2>
+<p>The endpoints ask for <code>db: db_dependency</code> (the real database) and <code>user: user_dependency</code> (a real JWT). In tests we want the test database and a pretend logged-in user. FastAPI lets you <strong>replace any dependency</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">override_get_db</span><span class="p">():</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">db</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">override_get_current_user</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="s1">'codingwithrobytest'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'user_role'</span><span class="p">:</span> <span class="s1">'admin'</span><span class="p">}</span>
+
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+</code></pre></div>
+
+<p>and at the top of each test file:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">..routers.todos</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_db</span><span class="p">,</span> <span class="n">get_current_user</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_db</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_get_db</span>
+<span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_current_user</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_get_current_user</span>
+</code></pre></div>
+
+<p><strong><code>app.dependency_overrides</code></strong> is a dictionary: <em>"whenever an endpoint depends on <code>get_db</code>, call <code>override_get_db</code> instead"</em>. Now every request in the tests uses <code>testdb.db</code> and is "logged in" as user 1, an admin, with no token needed.</p>
+<p>See what each override changes:</p>
+<div class="demo" data-demo="overrides"></div>
+<h3>Fixtures that put data in, then clean up</h3>
+<div class="hl"><pre><span></span><code><span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_todo</span><span class="p">():</span>
+    <span class="n">todo</span> <span class="o">=</span> <span class="n">Todos</span><span class="p">(</span>
+        <span class="n">title</span><span class="o">=</span><span class="s2">"Learn to code!"</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">"Need to learn everyday!"</span><span class="p">,</span>
+        <span class="n">priority</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+        <span class="n">complete</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="n">owner_id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">todo</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">yield</span> <span class="n">todo</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">connection</span><span class="p">:</span>
+        <span class="n">connection</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"DELETE FROM todos;"</span><span class="p">))</span>
+        <span class="n">connection</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_user</span><span class="p">():</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">Users</span><span class="p">(</span>
+        <span class="n">username</span><span class="o">=</span><span class="s2">"codingwithrobytest"</span><span class="p">,</span>
+        <span class="n">email</span><span class="o">=</span><span class="s2">"codingwithrobytest@email.com"</span><span class="p">,</span>
+        <span class="n">first_name</span><span class="o">=</span><span class="s2">"Eric"</span><span class="p">,</span>
+        <span class="n">last_name</span><span class="o">=</span><span class="s2">"Roby"</span><span class="p">,</span>
+        <span class="n">hashed_password</span><span class="o">=</span><span class="n">bcrypt_context</span><span class="o">.</span><span class="n">hash</span><span class="p">(</span><span class="s2">"testpassword"</span><span class="p">),</span>
+        <span class="n">role</span><span class="o">=</span><span class="s2">"admin"</span><span class="p">,</span>
+        <span class="n">phone_number</span><span class="o">=</span><span class="s2">"(111)-111-1111"</span>
+    <span class="p">)</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">yield</span> <span class="n">user</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">connection</span><span class="p">:</span>
+        <span class="n">connection</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"DELETE FROM users;"</span><span class="p">))</span>
+        <span class="n">connection</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li><strong>Before <code>yield</code></strong>: insert one known todo (or user). Its id will be <strong>1</strong>, since the table is empty.</li>
+<li><strong><code>yield todo</code></strong>: the test runs now.</li>
+<li><strong>After <code>yield</code></strong>: empty the table, so the next test starts clean. <strong><code>text("DELETE FROM todos;")</code></strong> runs raw SQL.</li>
+</ul>
+<p>The test files start with <strong><code>from .utils import *</code></strong>, which brings in <code>client</code>, <code>app</code>, <code>TestingSessionLocal</code>, the overrides and the fixtures.</p>
+<h2 id="testing--8-testing-the-todo-endpoints">8. Testing the todo endpoints</h2>
+<div class="hl"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_read_all_authenticated</span><span class="p">(</span><span class="n">test_todo</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">[{</span><span class="s1">'complete'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Learn to code!'</span><span class="p">,</span>
+                                <span class="s1">'description'</span><span class="p">:</span> <span class="s1">'Need to learn everyday!'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+                                <span class="s1">'priority'</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s1">'owner_id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_read_one_authenticated_not_found</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todo/999"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">404</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'detail'</span><span class="p">:</span> <span class="s1">'Todo not found.'</span><span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_create_todo</span><span class="p">(</span><span class="n">test_todo</span><span class="p">):</span>
+    <span class="n">request_data</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s1">'title'</span><span class="p">:</span> <span class="s1">'New Todo!'</span><span class="p">,</span>
+        <span class="s1">'description'</span><span class="p">:</span> <span class="s1">'New todo description'</span><span class="p">,</span>
+        <span class="s1">'priority'</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span>
+        <span class="s1">'complete'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="p">}</span>
+
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s1">'/todo/'</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">request_data</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">201</span>
+
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+    <span class="n">model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">assert</span> <span class="n">model</span><span class="o">.</span><span class="n">title</span> <span class="o">==</span> <span class="n">request_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'title'</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">model</span><span class="o">.</span><span class="n">description</span> <span class="o">==</span> <span class="n">request_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'description'</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">model</span><span class="o">.</span><span class="n">priority</span> <span class="o">==</span> <span class="n">request_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'priority'</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">model</span><span class="o">.</span><span class="n">complete</span> <span class="o">==</span> <span class="n">request_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'complete'</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_update_todo</span><span class="p">(</span><span class="n">test_todo</span><span class="p">):</span>
+    <span class="n">request_data</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Change the title of the todo already saved!'</span><span class="p">,</span>
+        <span class="s1">'description'</span><span class="p">:</span> <span class="s1">'Need to learn everyday!'</span><span class="p">,</span>
+        <span class="s1">'priority'</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span>
+        <span class="s1">'complete'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="p">}</span>
+
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s1">'/todo/1'</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">request_data</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">204</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+    <span class="n">model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">assert</span> <span class="n">model</span><span class="o">.</span><span class="n">title</span> <span class="o">==</span> <span class="s1">'Change the title of the todo already saved!'</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_delete_todo</span><span class="p">(</span><span class="n">test_todo</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s1">'/todo/1'</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">204</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+    <span class="n">model</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">assert</span> <span class="n">model</span> <span class="ow">is</span> <span class="kc">None</span>
+</code></pre></div>
+
+<p>The pattern for every test: <strong>arrange</strong> (the fixture puts data in) → <strong>act</strong> (one request) → <strong>assert</strong> (check the status, the JSON, and the database itself). Checking the database matters: a 201 means nothing if the row wasn't actually saved.</p>
+<p>Notice there's a "happy path" test <strong>and</strong> a "not found" test for each endpoint (<code>test_update_todo_not_found</code>, <code>test_delete_todo_not_found</code> use id 999). Error paths break just as often as happy ones.</p>
+<div class="box tip">
+<p class="box-t">Why does `client.post(&#x27;/todo/&#x27;)` work when the route is `/todo`?</p>
+<p>FastAPI answers <code>/todo/</code> with a <strong>307 redirect</strong> to <code>/todo</code>, and TestClient follows redirects, re-sending the POST. It works, but it's cleaner to call the exact path, <code>client.post('/todo', ...)</code>.</p>
+</div>
+<h2 id="testing--9-admin-and-users-tests">9. Admin and users tests</h2>
+<div class="hl"><pre><span></span><code><span class="c1"># test_admin.py</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_admin_read_all_authenticated</span><span class="p">(</span><span class="n">test_todo</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/admin/todo"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">[{</span><span class="s1">'complete'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Learn to code!'</span><span class="p">,</span>
+                                <span class="s1">'description'</span><span class="p">:</span> <span class="s1">'Need to learn everyday!'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+                                <span class="s1">'priority'</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s1">'owner_id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_admin_delete_todo_not_found</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/admin/todo/9999"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">404</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'detail'</span><span class="p">:</span> <span class="s1">'Todo not found.'</span><span class="p">}</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="c1"># test_users.py</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_return_user</span><span class="p">(</span><span class="n">test_user</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/user"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s1">'username'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'codingwithrobytest'</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s1">'role'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'admin'</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s1">'phone_number'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'(111)-111-1111'</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_change_password_success</span><span class="p">(</span><span class="n">test_user</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/user/password"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"password"</span><span class="p">:</span> <span class="s2">"testpassword"</span><span class="p">,</span>
+                                                  <span class="s2">"new_password"</span><span class="p">:</span> <span class="s2">"newpassword"</span><span class="p">})</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_change_password_invalid_current_password</span><span class="p">(</span><span class="n">test_user</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/user/password"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"password"</span><span class="p">:</span> <span class="s2">"wrong_password"</span><span class="p">,</span>
+                                                  <span class="s2">"new_password"</span><span class="p">:</span> <span class="s2">"newpassword"</span><span class="p">})</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_401_UNAUTHORIZED</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'detail'</span><span class="p">:</span> <span class="s1">'Error on password change'</span><span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_change_phone_number_success</span><span class="p">(</span><span class="n">test_user</span><span class="p">):</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/user/phonenumber/2222222222"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span>
+</code></pre></div>
+
+<p>The admin tests pass because <code>override_get_current_user</code> returns <code>user_role: 'admin'</code>. To test the "not admin" case, you'd set a different override in that test.</p>
+<h2 id="testing--10-testing-auth-unit-tests-async-and-pytest-raises">10. Testing auth: unit tests, async and pytest.raises</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="o">*</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">..routers.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_db</span><span class="p">,</span> <span class="n">authenticate_user</span><span class="p">,</span> <span class="n">create_access_token</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">ALGORITHM</span><span class="p">,</span> <span class="n">get_current_user</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">jose</span><span class="w"> </span><span class="kn">import</span> <span class="n">jwt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_db</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_get_db</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_authenticate_user</span><span class="p">(</span><span class="n">test_user</span><span class="p">):</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">TestingSessionLocal</span><span class="p">()</span>
+
+    <span class="n">authenticated_user</span> <span class="o">=</span> <span class="n">authenticate_user</span><span class="p">(</span><span class="n">test_user</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="s1">'testpassword'</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">authenticated_user</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+    <span class="k">assert</span> <span class="n">authenticated_user</span><span class="o">.</span><span class="n">username</span> <span class="o">==</span> <span class="n">test_user</span><span class="o">.</span><span class="n">username</span>
+
+    <span class="n">non_existent_user</span> <span class="o">=</span> <span class="n">authenticate_user</span><span class="p">(</span><span class="s1">'WrongUserName'</span><span class="p">,</span> <span class="s1">'testpassword'</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">non_existent_user</span> <span class="ow">is</span> <span class="kc">False</span>
+
+    <span class="n">wrong_password_user</span> <span class="o">=</span> <span class="n">authenticate_user</span><span class="p">(</span><span class="n">test_user</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="s1">'wrongpassword'</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">wrong_password_user</span> <span class="ow">is</span> <span class="kc">False</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_create_access_token</span><span class="p">():</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">create_access_token</span><span class="p">(</span><span class="s1">'testuser'</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'user'</span><span class="p">,</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+
+    <span class="n">decoded_token</span> <span class="o">=</span> <span class="n">jwt</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">token</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="n">ALGORITHM</span><span class="p">],</span>
+                               <span class="n">options</span><span class="o">=</span><span class="p">{</span><span class="s1">'verify_signature'</span><span class="p">:</span> <span class="kc">False</span><span class="p">})</span>
+
+    <span class="k">assert</span> <span class="n">decoded_token</span><span class="p">[</span><span class="s1">'sub'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'testuser'</span>
+    <span class="k">assert</span> <span class="n">decoded_token</span><span class="p">[</span><span class="s1">'id'</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+    <span class="k">assert</span> <span class="n">decoded_token</span><span class="p">[</span><span class="s1">'role'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'user'</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">asyncio</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_get_current_user_valid_token</span><span class="p">():</span>
+    <span class="n">encode</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'sub'</span><span class="p">:</span> <span class="s1">'testuser'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'role'</span><span class="p">:</span> <span class="s1">'admin'</span><span class="p">}</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">jwt</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">encode</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithm</span><span class="o">=</span><span class="n">ALGORITHM</span><span class="p">)</span>
+
+    <span class="n">user</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_current_user</span><span class="p">(</span><span class="n">token</span><span class="o">=</span><span class="n">token</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">user</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="s1">'testuser'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'user_role'</span><span class="p">:</span> <span class="s1">'admin'</span><span class="p">}</span>
+
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">asyncio</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_get_current_user_missing_payload</span><span class="p">():</span>
+    <span class="n">encode</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'role'</span><span class="p">:</span> <span class="s1">'user'</span><span class="p">}</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">jwt</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">encode</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithm</span><span class="o">=</span><span class="n">ALGORITHM</span><span class="p">)</span>
+
+    <span class="k">with</span> <span class="n">pytest</span><span class="o">.</span><span class="n">raises</span><span class="p">(</span><span class="n">HTTPException</span><span class="p">)</span> <span class="k">as</span> <span class="n">excinfo</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">get_current_user</span><span class="p">(</span><span class="n">token</span><span class="o">=</span><span class="n">token</span><span class="p">)</span>
+
+    <span class="k">assert</span> <span class="n">excinfo</span><span class="o">.</span><span class="n">value</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">401</span>
+    <span class="k">assert</span> <span class="n">excinfo</span><span class="o">.</span><span class="n">value</span><span class="o">.</span><span class="n">detail</span> <span class="o">==</span> <span class="s1">'Could not validate user.'</span>
+</code></pre></div>
+
+<ul>
+<li>These call the functions <strong>directly</strong>: unit tests, no HTTP.</li>
+<li><strong><code>options={'verify_signature': False}</code></strong>: decode just to read the claims. (Here it would also verify fine, since we know the key; the option shows how to peek at any token.)</li>
+<li><strong><code>@pytest.mark.asyncio</code></strong> + <code>async def</code>: <code>get_current_user</code> is <code>async</code>, so the test must <code>await</code> it. <code>pytest-asyncio</code> provides the marker.</li>
+<li><strong><code>with pytest.raises(HTTPException) as excinfo:</code></strong>: the test <strong>passes only if</strong> that exception is raised inside the block. <code>excinfo.value</code> is the exception, so you can check its <code>status_code</code> and <code>detail</code>.</li>
+</ul>
+<div class="box warn">
+<p class="box-t">Common problems</p>
+<ul>
+<li><strong><code>ImportError: attempted relative import with no known parent package</code></strong>: you ran <code>pytest</code> or <code>uvicorn</code> from inside <code>TodoApp</code>. Run from <code>Project 4</code>, and make sure <code>TodoApp/__init__.py</code> and <code>test/__init__.py</code> exist.</li>
+<li><strong>Tests pass alone but fail together</strong>: some data wasn't cleaned up. Make sure every fixture deletes what it added after <code>yield</code>.</li>
+<li><strong>A test changed your real database</strong>: an override is missing (or set in the wrong file), so the real <code>get_db</code> was used.</li>
+<li><strong><code>async def functions are not natively supported</code></strong>: install <code>pytest-asyncio</code> and add <code>@pytest.mark.asyncio</code>.</li>
+</ul>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Which functions does pytest run?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Every function in the project</button>
+<button class="opt" type="button" data-i="1">Functions named <code>test_*</code> in files named <code>test_*.py</code></button>
+<button class="opt" type="button" data-i="2">Only functions decorated with <code>@test</code></button>
+</div><p class="exp" hidden>The naming convention is how pytest discovers tests.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>app.dependency_overrides[get_db] = override_get_db</code> do?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Every endpoint that depends on <code>get_db</code> gets <code>override_get_db</code> instead</button>
+<button class="opt" type="button" data-i="1">It deletes the real database</button>
+<button class="opt" type="button" data-i="2">It runs <code>get_db</code> twice</button>
+</div><p class="exp" hidden>That's how tests use <code>testdb.db</code> and a pretend user.</p></div>
+<div class="q" data-correct="1"><p class="qt">In a fixture with <code>yield</code>, when does the code after <code>yield</code> run?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Before the test</button>
+<button class="opt" type="button" data-i="1">After the test finishes</button>
+<button class="opt" type="button" data-i="2">Only if the test fails</button>
+</div><p class="exp" hidden>Setup before yield, cleanup after.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why does <code>test_create_todo</code> query the database after the request?</p><div class="opts">
+<button class="opt" type="button" data-i="0">To make the test slower</button>
+<button class="opt" type="button" data-i="1">A 201 status alone doesn't prove the row was really saved</button>
+<button class="opt" type="button" data-i="2">Because <code>response.json()</code> is empty</button>
+</div><p class="exp" hidden>Check the effect, not just the status code.</p></div>
+<div class="q" data-correct="0"><p class="qt">What does <code>with pytest.raises(HTTPException):</code> check?</p><div class="opts">
+<button class="opt" type="button" data-i="0">That the code inside raises an HTTPException; the test fails if it doesn't</button>
+<button class="opt" type="button" data-i="1">That no exception happens</button>
+<button class="opt" type="button" data-i="2">That the server returns 500</button>
+</div><p class="exp" hidden>Use it to test error paths of plain functions.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><strong>Unit</strong> tests check one function; <strong>integration</strong> tests go through the app with <code>TestClient</code>.</li>
+<li>pytest: files <code>test_*.py</code>, functions <code>test_*</code>, plain <code>assert</code>. <code>pytest -v</code>, <code>-k</code>, <code>-x</code>.</li>
+<li><strong>Fixtures</strong> (<code>@pytest.fixture</code>) prepare data; with <code>yield</code>, cleanup runs after the test.</li>
+<li>Use a separate <strong>test database</strong> (<code>StaticPool</code> so everyone shares one connection).</li>
+<li><strong><code>app.dependency_overrides</code></strong> swaps <code>get_db</code> and <code>get_current_user</code> for test versions.</li>
+<li>Test the happy path <strong>and</strong> the error paths; check the database, not just the status.</li>
+<li><code>@pytest.mark.asyncio</code> for async functions; <code>pytest.raises</code> for expected exceptions.</li>
+</ul>
+</div>

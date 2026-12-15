@@ -1,0 +1,289 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What "deploying" means, and what changes between your laptop and a server</li>
+<li>Putting the project on <strong>GitHub</strong> with Git: the commands you actually need</li>
+<li>Preparing the app: <code>requirements.txt</code>, environment variables, the database URL</li>
+<li>Deploying to <strong>Render</strong>: a web service, a PostgreSQL database, build and start commands</li>
+<li>Production settings: <code>--host 0.0.0.0</code>, <code>$PORT</code>, workers, HTTPS, CORS, and other options (Docker, Railway)</li>
+</ul>
+</div>
+<p>The course ends by putting the Todo app on the internet. The course folder has no extra code for this part, so this station collects the steps and the reasons behind them, using the Todo app from Project 5.</p>
+<h2 id="deploy--1-laptop-vs-server">1. Laptop vs server</h2>
+<table>
+<thead>
+<tr>
+<th>On your laptop</th>
+<th>On a server</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uvicorn TodoApp.main:app --reload</code></td>
+<td>no <code>--reload</code>; started by the platform</td>
+</tr>
+<tr>
+<td>listens on <code>127.0.0.1</code> (only your PC)</td>
+<td>must listen on <code>0.0.0.0</code> (everyone)</td>
+</tr>
+<tr>
+<td>port 8000</td>
+<td>the port the platform gives you (<code>$PORT</code>)</td>
+</tr>
+<tr>
+<td>SQLite file <code>todosapp.db</code></td>
+<td>a managed <strong>PostgreSQL</strong> database (files on free servers can be wiped on restart)</td>
+</tr>
+<tr>
+<td><code>SECRET_KEY</code> in the code</td>
+<td><code>SECRET_KEY</code> in an <strong>environment variable</strong></td>
+</tr>
+<tr>
+<td><code>http://</code></td>
+<td><code>https://</code> (the platform adds it)</td>
+</tr>
+</tbody>
+</table>
+<div class="box analogy">
+<p class="box-t">Think of it like moving from a home kitchen to a cloud kitchen</p>
+<p>At home you cook for yourself, with ingredients wherever you left them. In a cloud kitchen the recipe must be written down exactly (<code>requirements.txt</code>), the pantry is a proper store room (PostgreSQL), the door faces the street (<code>0.0.0.0</code>), and the safe's code isn't written on the wall (environment variables).</p>
+</div>
+<h2 id="deploy--2-git-and-github-in-five-minutes">2. Git and GitHub in five minutes</h2>
+<p>Hosting platforms pull your code from GitHub, so the project needs to be in a repository.</p>
+<div class="hl"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span><span class="s2">"Project 5"</span>
+git<span class="w"> </span>init<span class="w">                              </span><span class="c1"># start tracking this folder</span>
+git<span class="w"> </span>add<span class="w"> </span>.<span class="w">                             </span><span class="c1"># stage every file</span>
+git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">"Todo app with FastAPI"</span><span class="w"> </span><span class="c1"># save a snapshot</span>
+git<span class="w"> </span>branch<span class="w"> </span>-M<span class="w"> </span>main
+git<span class="w"> </span>remote<span class="w"> </span>add<span class="w"> </span>origin<span class="w"> </span>https://github.com/&lt;you&gt;/fastapi-todo.git
+git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>main<span class="w">               </span><span class="c1"># upload to GitHub</span>
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>git status</code></td>
+<td>what changed since the last commit</td>
+</tr>
+<tr>
+<td><code>git add &lt;file&gt;</code> / <code>git add .</code></td>
+<td>choose what goes into the next commit</td>
+</tr>
+<tr>
+<td><code>git commit -m "..."</code></td>
+<td>save a snapshot with a message</td>
+</tr>
+<tr>
+<td><code>git push</code></td>
+<td>send commits to GitHub</td>
+</tr>
+<tr>
+<td><code>git pull</code></td>
+<td>get commits from GitHub</td>
+</tr>
+<tr>
+<td><code>git log --oneline</code></td>
+<td>list commits</td>
+</tr>
+</tbody>
+</table>
+<p>Add a <strong><code>.gitignore</code></strong> so junk and secrets never get uploaded:</p>
+<div class="hl"><pre><span></span><code>__pycache__/
+*.pyc
+fastapienv/
+.env
+*.db
+</code></pre></div>
+
+<p><code>*.db</code> keeps <code>todosapp.db</code> and <code>testdb.db</code> (with real users' data) out of GitHub. <code>fastapienv/</code> is your virtual environment: the server builds its own.</p>
+<h2 id="deploy--3-requirements-txt">3. requirements.txt</h2>
+<p>The server installs exactly what's listed here. The course's file:</p>
+<div class="hl"><pre><span></span><code>bcrypt==4.0.1
+cryptography
+fastapi
+psycopg2-binary
+PyMySQL
+python-jose
+python-multipart
+SQLAlchemy
+uvicorn
+passlib
+pytest
+httpx
+pytest-asyncio
+aiofiles
+jinja2
+</code></pre></div>
+
+<p>Make your own from your environment with <code>pip freeze &gt; requirements.txt</code> (that pins exact versions, which is safer: the server gets what you tested with). Make sure <code>psycopg2-binary</code> is there for PostgreSQL.</p>
+<h2 id="deploy--4-settings-from-environment-variables">4. Settings from environment variables</h2>
+<p>An <strong>environment variable</strong> is a setting given to the program from outside, by the platform, so it isn't in your code or on GitHub.</p>
+<div class="hl"><pre><span></span><code><span class="c1"># database.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+
+<span class="n">SQLALCHEMY_DATABASE_URL</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"DATABASE_URL"</span><span class="p">,</span> <span class="s2">"sqlite:///./todosapp.db"</span><span class="p">)</span>
+
+<span class="k">if</span> <span class="n">SQLALCHEMY_DATABASE_URL</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"postgres://"</span><span class="p">):</span>
+    <span class="n">SQLALCHEMY_DATABASE_URL</span> <span class="o">=</span> <span class="n">SQLALCHEMY_DATABASE_URL</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"postgres://"</span><span class="p">,</span> <span class="s2">"postgresql://"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+
+<span class="n">connect_args</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"check_same_thread"</span><span class="p">:</span> <span class="kc">False</span><span class="p">}</span> <span class="k">if</span> <span class="n">SQLALCHEMY_DATABASE_URL</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"sqlite"</span><span class="p">)</span> <span class="k">else</span> <span class="p">{}</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">SQLALCHEMY_DATABASE_URL</span><span class="p">,</span> <span class="n">connect_args</span><span class="o">=</span><span class="n">connect_args</span><span class="p">)</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="c1"># routers/auth.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+
+<span class="n">SECRET_KEY</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"SECRET_KEY"</span><span class="p">]</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>os.getenv("DATABASE_URL", default)</code></strong>: use the platform's database if it's set, otherwise SQLite on your laptop. Same code everywhere.</li>
+<li><strong><code>postgres://</code> → <code>postgresql://</code></strong>: some platforms give URLs starting with <code>postgres://</code>, which SQLAlchemy 1.4+ refuses. One <code>replace</code> fixes it.</li>
+<li><strong><code>check_same_thread</code></strong> only for SQLite (see the Postgres station).</li>
+<li><strong><code>os.environ["SECRET_KEY"]</code></strong>: crash loudly at start-up if it's missing, rather than running with no key.</li>
+</ul>
+<p>On your laptop you can put them in a <strong><code>.env</code></strong> file (never committed) and load it with <code>python-dotenv</code>, or just set them in the terminal: <code>set SECRET_KEY=...</code> (Windows CMD) / <code>export SECRET_KEY=...</code> (Mac/Linux).</p>
+<h2 id="deploy--5-deploying-on-render">5. Deploying on Render</h2>
+<p><strong>Render</strong> is a hosting platform with a free plan, and it's what many FastAPI tutorials use. (Free plans and limits change; check render.com for the current ones.)</p>
+<p><strong>A. Create the database</strong></p>
+<ol>
+<li>Render dashboard → <strong>New → PostgreSQL</strong>. Give it a name, pick the free plan, create.</li>
+<li>Copy its <strong>Internal Database URL</strong> (used by services inside Render).</li>
+<li>Tables: <code>create_all</code> in <code>main.py</code> creates them on first start, or run <code>alembic upgrade head</code> (with <code>sqlalchemy.url</code> pointing to this database).</li>
+</ol>
+<p><strong>B. Create the web service</strong></p>
+<ol>
+<li><strong>New → Web Service</strong> → connect your GitHub repo.</li>
+<li><strong>Runtime</strong>: Python 3.</li>
+<li><strong>Build command</strong>: <code>pip install -r requirements.txt</code></li>
+<li><strong>Start command</strong>:</li>
+</ol>
+<div class="hl"><pre><span></span><code>uvicorn<span class="w"> </span>TodoApp.main:app<span class="w"> </span>--host<span class="w"> </span><span class="m">0</span>.0.0.0<span class="w"> </span>--port<span class="w"> </span><span class="nv">$PORT</span>
+</code></pre></div>
+
+<ol start="5">
+<li><strong>Environment variables</strong>: <code>DATABASE_URL</code> = the internal URL from step A, <code>SECRET_KEY</code> = a new random key (<code>openssl rand -hex 32</code>), and if needed <code>PYTHON_VERSION</code> = the version you use locally.</li>
+<li><strong>Create Web Service</strong>. Render builds, starts, and gives you <code>https://&lt;name&gt;.onrender.com</code>. Open <code>/docs</code> there: it's your API, live.</li>
+</ol>
+<p>What the start command means:</p>
+<ul>
+<li><strong><code>TodoApp.main:app</code></strong>: the same as on your laptop (run from the repo root, the folder above <code>TodoApp</code>). That's also why <code>directory="TodoApp/templates"</code> and <code>"TodoApp/static"</code> keep working.</li>
+<li><strong><code>--host 0.0.0.0</code></strong>: listen on every network interface, so requests from outside the machine reach the app. <code>127.0.0.1</code> would only accept requests from inside the server itself.</li>
+<li><strong><code>--port $PORT</code></strong>: Render tells your app which port to use in the <code>PORT</code> variable.</li>
+<li><strong>No <code>--reload</code></strong>: that's for development. In production the platform restarts the app when you push new code (<strong>auto-deploy</strong> on every <code>git push</code>).</li>
+</ul>
+<div class="box warn">
+<p class="box-t">Free-tier surprises</p>
+<ul>
+<li><strong>Sleeping</strong>: free web services go to sleep after a while without traffic; the first request after that takes several seconds while it wakes up.</li>
+<li><strong>No permanent disk</strong>: if you stay on SQLite, the <code>.db</code> file can be wiped on every deploy or restart. That's why we use PostgreSQL.</li>
+<li><strong>Free databases can expire</strong> after a set time on some plans. Back up anything you care about.</li>
+</ul>
+</div>
+<h2 id="deploy--6-other-production-details">6. Other production details</h2>
+<p><strong>Workers.</strong> One Uvicorn process handles many requests thanks to <code>async</code>, but uses one CPU core. For more, run several processes:</p>
+<div class="hl"><pre><span></span><code>uvicorn<span class="w"> </span>TodoApp.main:app<span class="w"> </span>--host<span class="w"> </span><span class="m">0</span>.0.0.0<span class="w"> </span>--port<span class="w"> </span><span class="nv">$PORT</span><span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span>
+<span class="c1"># or the classic setup:</span>
+gunicorn<span class="w"> </span>TodoApp.main:app<span class="w"> </span>-k<span class="w"> </span>uvicorn.workers.UvicornWorker<span class="w"> </span>-w<span class="w"> </span><span class="m">4</span><span class="w"> </span>-b<span class="w"> </span><span class="m">0</span>.0.0.0:<span class="nv">$PORT</span>
+</code></pre></div>
+
+<p><strong>CORS.</strong> If a frontend on a <strong>different</strong> domain (say a React app on Vercel) calls your API, the browser blocks it unless the API allows that origin:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.cors</span><span class="w"> </span><span class="kn">import</span> <span class="n">CORSMiddleware</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span>
+    <span class="n">CORSMiddleware</span><span class="p">,</span>
+    <span class="n">allow_origins</span><span class="o">=</span><span class="p">[</span><span class="s2">"https://my-todo-frontend.vercel.app"</span><span class="p">],</span>
+    <span class="n">allow_credentials</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">allow_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>
+    <span class="n">allow_headers</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<p>Project 5 doesn't need this: its pages and API are on the same domain.</p>
+<p><strong>HTTPS.</strong> Render (and Railway, Fly, etc.) gives you HTTPS automatically. Always use it: without it, passwords and JWTs travel as readable text.</p>
+<p><strong>Hide the docs?</strong> <code>/docs</code> is public by default. For a private API: <code>app = FastAPI(docs_url=None, redoc_url=None)</code>.</p>
+<p><strong>Health checks.</strong> The <code>/healthy</code> endpoint from Project 4 is exactly what platforms ping to know your app is alive (Render: <strong>Health Check Path</strong> = <code>/healthy</code>).</p>
+<h2 id="deploy--7-other-ways-to-deploy">7. Other ways to deploy</h2>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>How</th>
+<th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Render / Railway</strong></td>
+<td>connect GitHub, set start command and env vars</td>
+<td>easiest start</td>
+</tr>
+<tr>
+<td><strong>Docker</strong></td>
+<td><code>Dockerfile</code> → image → run anywhere (Render, Fly.io, AWS, a VPS)</td>
+<td>same environment everywhere; see my <a href="https://akashjoshi650.github.io/docker-step-by-step/">Docker notes</a></td>
+</tr>
+<tr>
+<td><strong>A VPS</strong> (AWS EC2, DigitalOcean)</td>
+<td>install Python, run Uvicorn behind <strong>Nginx</strong>, use <code>systemd</code> to keep it running</td>
+<td>full control</td>
+</tr>
+<tr>
+<td><strong>Serverless</strong> (AWS Lambda + Mangum)</td>
+<td>wrap the app in a handler</td>
+<td>spiky, low traffic</td>
+</tr>
+</tbody>
+</table>
+<p>A minimal Dockerfile for this app:</p>
+<div class="hl"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.12-slim</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span>
+<span class="k">COPY</span><span class="w"> </span>requirements.txt<span class="w"> </span>.
+<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>-r<span class="w"> </span>requirements.txt
+<span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>.
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"sh"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-c"</span><span class="p">,</span><span class="w"> </span><span class="s2">"uvicorn TodoApp.main:app --host 0.0.0.0 --port ${PORT:-8000}"</span><span class="p">]</span>
+</code></pre></div>
+
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="0"><p class="qt">Why <code>--host 0.0.0.0</code> on a server?</p><div class="opts">
+<button class="opt" type="button" data-i="0">So the app accepts connections from outside the machine, not only from itself</button>
+<button class="opt" type="button" data-i="1">It makes the app faster</button>
+<button class="opt" type="button" data-i="2">It turns on HTTPS</button>
+</div><p class="exp" hidden><code>127.0.0.1</code> only listens to requests from the same machine.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why read <code>SECRET_KEY</code> from an environment variable?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Environment variables are faster</button>
+<button class="opt" type="button" data-i="1">So the key isn't in the code or on GitHub, and can differ per environment</button>
+<button class="opt" type="button" data-i="2">FastAPI requires it</button>
+</div><p class="exp" hidden>Anyone with the key can create admin tokens.</p></div>
+<div class="q" data-correct="0"><p class="qt">Why not keep SQLite on a free hosting plan?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The server's files can be wiped on restart or redeploy, taking the database with them</button>
+<button class="opt" type="button" data-i="1">SQLite doesn't work on Linux</button>
+<button class="opt" type="button" data-i="2">SQLAlchemy can't connect to SQLite on servers</button>
+</div><p class="exp" hidden>Use a managed PostgreSQL database instead.</p></div>
+<div class="q" data-correct="1"><p class="qt">What does <code>$PORT</code> in the start command come from?</p><div class="opts">
+<button class="opt" type="button" data-i="0">You type it in the code</button>
+<button class="opt" type="button" data-i="1">The platform sets it, and the app must listen on it</button>
+<button class="opt" type="button" data-i="2">It's always 8000</button>
+</div><p class="exp" hidden>Render and similar platforms choose the port.</p></div>
+<div class="q" data-correct="1"><p class="qt">A React app on another domain gets blocked calling your API. What's missing?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A JWT</button>
+<button class="opt" type="button" data-i="1">CORS middleware allowing that origin</button>
+<button class="opt" type="button" data-i="2"><code>--reload</code></button>
+</div><p class="exp" hidden>Browsers block cross-origin requests unless the API allows them.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Production: no <code>--reload</code>, <code>--host 0.0.0.0</code>, <code>--port $PORT</code>, PostgreSQL, HTTPS.</li>
+<li>Code on <strong>GitHub</strong> (with a <code>.gitignore</code> for <code>*.db</code>, <code>.env</code>, the venv); dependencies in <code>requirements.txt</code>.</li>
+<li>Secrets and URLs from <strong>environment variables</strong> (<code>os.getenv</code>); fix <code>postgres://</code> → <code>postgresql://</code>.</li>
+<li>Render: PostgreSQL + Web Service, build <code>pip install -r requirements.txt</code>, start <code>uvicorn TodoApp.main:app --host 0.0.0.0 --port $PORT</code>.</li>
+<li>Extras: <code>--workers</code>/Gunicorn, CORS for other domains, <code>/healthy</code> for health checks, Docker for portability.</li>
+</ul>
+</div>

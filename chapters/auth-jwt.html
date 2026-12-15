@@ -3,7 +3,9 @@
 <ul>
 <li>How token-based login works, step by step</li>
 <li>What <strong>OAuth2</strong> password flow is, and why the login endpoint takes a <strong>form</strong>, not JSON</li>
-<li>What a <strong>JWT</strong> is: header, payload, signature, and why it can't be faked</li>
+<li>What a <strong>JWT</strong> is: header, payload, signature, built <strong>by hand, step by step</strong> with real values</li>
+<li>How the server verifies a token, why it can't be faked, and what the standard <strong>claims</strong> mean</li>
+<li>Sending tokens with <code>curl</code> and <code>fetch</code>, HS256 vs RS256, refresh tokens and where to store tokens</li>
 <li>Every line of <code>create_access_token</code> and <code>get_current_user</code></li>
 <li>How <code>OAuth2PasswordBearer</code> adds the <strong>Authorize</strong> button to /docs</li>
 </ul>
@@ -58,41 +60,210 @@
 <li><strong><code>token_type: 'bearer'</code></strong>: "whoever bears (carries) this token gets access". That's why the header says <code>Bearer</code>.</li>
 </ul>
 <h2 id="auth-jwt--4-what-a-jwt-is">4. What a JWT is</h2>
-<p>A <strong>JWT</strong> (JSON Web Token, said "jot") is three Base64-encoded parts joined by dots:</p>
-<div class="hl"><pre><span></span><code>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTk5OTk5OTl9.3m4G…
-└───────── header ─────────────────┘ └──────────────────── payload ─────────────────────────────────────┘ └ signature ┘
+<p>A <strong>JWT</strong> (JSON Web Token, said "jot") is a small piece of text that carries some facts about a user (<strong>claims</strong>) plus a <strong>signature</strong> that proves the server wrote them. It has three parts, joined by dots:</p>
+<div class="hl"><pre><span></span><code>HEADER.PAYLOAD.SIGNATURE
 </code></pre></div>
 
 <table>
 <thead>
 <tr>
 <th>Part</th>
-<th>Contains</th>
+<th>What's in it</th>
+<th>Who can read it</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>Header</strong></td>
-<td>the algorithm: <code>{"alg": "HS256", "typ": "JWT"}</code></td>
+<td>which algorithm signed it: <code>{"alg":"HS256","typ":"JWT"}</code></td>
+<td>anyone</td>
 </tr>
 <tr>
 <td><strong>Payload</strong></td>
-<td>the <strong>claims</strong>: <code>{"sub": "akash", "id": 1, "role": "admin", "exp": 1799999999}</code></td>
+<td>the claims: <code>{"sub":"akash","id":1,"role":"admin","exp":1798761600}</code></td>
+<td>anyone</td>
 </tr>
 <tr>
 <td><strong>Signature</strong></td>
 <td><code>HMAC-SHA256(header + "." + payload, SECRET_KEY)</code></td>
+<td>only checkable with <code>SECRET_KEY</code></td>
 </tr>
 </tbody>
 </table>
-<ul>
-<li><strong>Base64 is not encryption.</strong> Anyone can decode the payload and read it. <strong>Never put a password or secrets in it.</strong></li>
-<li>The <strong>signature</strong> is what makes it safe: it's computed with the <strong><code>SECRET_KEY</code></strong> that only the server knows. Change one letter of the payload and the signature no longer matches, so the server rejects it.</li>
-<li><strong><code>sub</code></strong> (subject) is the standard claim for "who this token is about". <strong><code>exp</code></strong> (expiry) is a Unix timestamp after which the token is refused.</li>
-</ul>
+<h2 id="auth-jwt--5-a-jwt-built-by-hand-step-by-step">5. A JWT built by hand, step by step</h2>
+<p>Here's exactly what <code>jwt.encode</code> does, with real values. (Same <code>SECRET_KEY</code> as the course; <code>exp</code> is 1 January 2027, 00:00 UTC.)</p>
+<p><strong>Step 1: the header, as compact JSON</strong></p>
+<div class="hl"><pre><span></span><code><span class="p">{</span><span class="nt">"alg"</span><span class="p">:</span><span class="s2">"HS256"</span><span class="p">,</span><span class="nt">"typ"</span><span class="p">:</span><span class="s2">"JWT"</span><span class="p">}</span>
+</code></pre></div>
+
+<p><strong>Step 2: Base64URL-encode it</strong></p>
+<div class="hl"><pre><span></span><code>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9
+</code></pre></div>
+
+<p><strong>Base64URL</strong> turns any bytes into letters, digits, <code>-</code> and <code>_</code>, safe to put in a URL or header. It's like writing a message in a different alphabet: anyone can turn it back. <code>eyJ</code> at the start is always <code>{"</code> encoded, which is why every JWT starts with <code>eyJ</code>.</p>
+<p><strong>Step 3: the payload, as compact JSON, then Base64URL</strong></p>
+<div class="hl"><pre><span></span><code><span class="p">{</span><span class="nt">"sub"</span><span class="p">:</span><span class="s2">"akash"</span><span class="p">,</span><span class="nt">"id"</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">"role"</span><span class="p">:</span><span class="s2">"admin"</span><span class="p">,</span><span class="nt">"exp"</span><span class="p">:</span><span class="mi">1798761600</span><span class="p">}</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTg3NjE2MDB9
+</code></pre></div>
+
+<p><strong>Step 4: sign <code>header.payload</code> with the secret</strong></p>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">hmac</span><span class="o">,</span><span class="w"> </span><span class="nn">hashlib</span><span class="o">,</span><span class="w"> </span><span class="nn">base64</span>
+
+<span class="n">signing_input</span> <span class="o">=</span> <span class="s2">"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTg3NjE2MDB9"</span>
+<span class="n">digest</span> <span class="o">=</span> <span class="n">hmac</span><span class="o">.</span><span class="n">new</span><span class="p">(</span><span class="n">SECRET_KEY</span><span class="o">.</span><span class="n">encode</span><span class="p">(),</span> <span class="n">signing_input</span><span class="o">.</span><span class="n">encode</span><span class="p">(),</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">)</span><span class="o">.</span><span class="n">digest</span><span class="p">()</span>
+<span class="n">signature</span> <span class="o">=</span> <span class="n">base64</span><span class="o">.</span><span class="n">urlsafe_b64encode</span><span class="p">(</span><span class="n">digest</span><span class="p">)</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="sa">b</span><span class="s2">"="</span><span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">()</span>
+<span class="c1"># REbLQiYmfy6aqJaZxq7fPgBTS71s5LsAQtKrt44jHq0</span>
+</code></pre></div>
+
+<p><strong>HMAC-SHA256</strong> mixes the text with the secret key and produces 32 bytes that look random. Same text + same key → always the same 32 bytes. Change one character of the text, or use a different key, and the result is completely different.</p>
+<p><strong>Step 5: join the three with dots: that's the token</strong></p>
+<div class="hl"><pre><span></span><code>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2FzaCIsImlkIjoxLCJyb2xlIjoiYWRtaW4iLCJleHAiOjE3OTg3NjE2MDB9.REbLQiYmfy6aqJaZxq7fPgBTS71s5LsAQtKrt44jHq0
+</code></pre></div>
+
+<p>Paste it into <strong>jwt.io</strong> and you'll see the header and payload decoded straight away, with no key. Paste the <code>SECRET_KEY</code> into the "verify signature" box and it says <strong>Signature Verified</strong>.</p>
+<h2 id="auth-jwt--6-how-the-server-checks-a-token">6. How the server checks a token</h2>
+<p>When a request comes in with that token, <code>jwt.decode</code> does the reverse:</p>
+<ol>
+<li>Split on the dots → header, payload, signature.</li>
+<li>Read <code>alg</code> from the header and make sure it's one we allow (<code>algorithms=[ALGORITHM]</code>).</li>
+<li>Recompute <code>HMAC-SHA256(header.payload, SECRET_KEY)</code> and compare with the signature in the token.</li>
+<li>If they differ → <strong><code>JWTError: Signature verification failed</code></strong>.</li>
+<li>If they match, check <code>exp</code>: if now is past it → <strong><code>JWTError: Signature has expired</code></strong>.</li>
+<li>All fine → return the payload as a Python dict.</li>
+</ol>
+<h3>Why the token can't be faked</h3>
+<p>Say someone with the <code>role: "user"</code> token wants admin. They decode the payload, change <code>"user"</code> to <code>"admin"</code>, encode it again and send it. The <strong>payload part changes</strong>, but they <strong>can't make the matching signature</strong>, because that needs <code>SECRET_KEY</code>. At step 3 the server's recomputed signature doesn't match the old one → 401. And guessing the key is hopeless when it's 64 random hex characters (2²⁵⁶ possibilities).</p>
+<div class="box key">
+<p class="box-t">Signed, not secret</p>
+<p>A JWT is like a <strong>sealed glass box</strong>: everyone can see what's inside, but nobody can change it without breaking the seal. So: <strong>never put passwords, card numbers or anything private in the payload</strong>. Ids, usernames and roles are fine.</p>
+</div>
 <p>Make a real token, decode it, then try to cheat:</p>
 <div class="demo" data-demo="jwt"></div>
-<h2 id="auth-jwt--5-creating-the-token">5. Creating the token</h2>
+<h2 id="auth-jwt--7-claims-what-goes-in-the-payload">7. Claims: what goes in the payload</h2>
+<p><strong>Registered claims</strong> are standard names that libraries understand. <strong>Private claims</strong> are anything you add.</p>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Meaning</th>
+<th>In the course?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sub</code></td>
+<td><strong>subject</strong>: who the token is about (usually a username or user id)</td>
+<td>yes: the username</td>
+</tr>
+<tr>
+<td><code>exp</code></td>
+<td><strong>expiry</strong> time, as a Unix timestamp; checked automatically</td>
+<td>yes: now + 20 min</td>
+</tr>
+<tr>
+<td><code>iat</code></td>
+<td><strong>issued at</strong>: when the token was made</td>
+<td>no (easy to add)</td>
+</tr>
+<tr>
+<td><code>nbf</code></td>
+<td><strong>not before</strong>: token isn't valid until this time</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>iss</code></td>
+<td><strong>issuer</strong>: who made it, e.g. <code>"todo-api"</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>aud</code></td>
+<td><strong>audience</strong>: who it's meant for</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>jti</code></td>
+<td><strong>JWT id</strong>: a unique id, useful for blocklists</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>id</code>, <code>role</code></td>
+<td>private claims we chose</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>A <strong>Unix timestamp</strong> is the number of seconds since 1 January 1970 UTC. <code>1798761600</code> is 2027-01-01 00:00 UTC. In Python: <code>datetime.fromtimestamp(1798761600, timezone.utc)</code>.</p>
+<h3>What expiry looks like</h3>
+<div class="hl"><pre><span></span><code><span class="n">token</span> <span class="o">=</span> <span class="n">create_access_token</span><span class="p">(</span><span class="s1">'akash'</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'admin'</span><span class="p">,</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">20</span><span class="p">))</span>
+<span class="n">jwt</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">token</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="n">ALGORITHM</span><span class="p">])</span>
+<span class="c1"># {'sub': 'akash', 'id': 1, 'role': 'admin', 'exp': 1797313200}</span>
+
+<span class="c1"># ... 21 minutes later ...</span>
+<span class="n">jwt</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">token</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="n">ALGORITHM</span><span class="p">])</span>
+<span class="c1"># jose.exceptions.ExpiredSignatureError: Signature has expired.</span>
+</code></pre></div>
+
+<p><code>ExpiredSignatureError</code> is a kind of <code>JWTError</code>, so the <code>except JWTError:</code> in <code>get_current_user</code> turns it into a 401 too.</p>
+<h2 id="auth-jwt--8-sending-the-token-the-authorization-header">8. Sending the token: the Authorization header</h2>
+<p>After login, the client puts the token in <strong>every</strong> request's headers:</p>
+<div class="hl"><pre><span></span><code><span class="nf">GET</span> <span class="nn">/todo/1</span> <span class="kr">HTTP</span><span class="o">/</span><span class="m">1.1</span>
+<span class="na">Host</span><span class="o">:</span> <span class="l">127.0.0.1:8000</span>
+<span class="na">Authorization</span><span class="o">:</span> <span class="l">Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha2Fz...</span>
+</code></pre></div>
+
+<p>The same thing from a terminal with <strong>curl</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># 1. log in (form fields, not JSON)</span>
+curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://127.0.0.1:8000/auth/token<span class="w"> </span><span class="se">\</span>
+<span class="w">     </span>-d<span class="w"> </span><span class="s2">"username=akash&amp;password=secret123"</span>
+<span class="c1"># {"access_token":"eyJhbGciOi...","token_type":"bearer"}</span>
+
+<span class="c1"># 2. use the token</span>
+curl<span class="w"> </span>http://127.0.0.1:8000/<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer eyJhbGciOi..."</span>
+</code></pre></div>
+
+<p>And from JavaScript (Project 5 does exactly this):</p>
+<div class="hl"><pre><span></span><code><span class="nx">fetch</span><span class="p">(</span><span class="s1">'/todos/todo'</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">headers</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s1">'Authorization'</span><span class="o">:</span><span class="w"> </span><span class="sb">`Bearer </span><span class="si">${</span><span class="nx">token</span><span class="si">}</span><span class="sb">`</span><span class="w"> </span><span class="p">}</span>
+<span class="p">});</span>
+</code></pre></div>
+
+<h2 id="auth-jwt--9-hs256-vs-rs256">9. HS256 vs RS256</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>HS256 (the course)</th>
+<th>RS256</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Keys</td>
+<td>one shared <strong>secret</strong> signs and verifies</td>
+<td>a <strong>private key</strong> signs, a <strong>public key</strong> verifies</td>
+</tr>
+<tr>
+<td>Who can verify</td>
+<td>only whoever has the secret</td>
+<td>anyone with the public key</td>
+</tr>
+<tr>
+<td>Use when</td>
+<td>one app makes and checks its own tokens</td>
+<td>many services check tokens from one login server (Google, Auth0, Keycloak)</td>
+</tr>
+</tbody>
+</table>
+<p>For one FastAPI app, HS256 is simple and fine.</p>
+<h2 id="auth-jwt--10-things-jwts-don-t-do-on-their-own">10. Things JWTs don't do on their own</h2>
+<ul>
+<li><strong>Logout can't "cancel" a token.</strong> The server doesn't store tokens, so a stolen token keeps working until <code>exp</code>. That's why expiry is short (20 minutes). Real apps add a <strong>refresh token</strong> (long-lived, stored safely, used only to get new short access tokens) and sometimes a <strong>blocklist</strong> of revoked <code>jti</code>s.</li>
+<li><strong>Where to keep it in the browser.</strong> <code>localStorage</code> is easy but readable by any script on the page (XSS risk). A cookie with <code>HttpOnly; Secure; SameSite</code> can't be read by JavaScript. Project 5 stores it in a normal cookie set by JavaScript: simple, but not <code>HttpOnly</code>.</li>
+<li><strong>Library note.</strong> The course uses <code>python-jose</code>. FastAPI's own docs now use <strong>PyJWT</strong> (<code>pip install pyjwt</code>, <code>import jwt</code>, errors are <code>jwt.InvalidTokenError</code>). The ideas and the token format are identical.</li>
+</ul>
+<h2 id="auth-jwt--11-creating-the-token-in-code">11. Creating the token in code</h2>
 <div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span><span class="p">,</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">jose</span><span class="w"> </span><span class="kn">import</span> <span class="n">jwt</span><span class="p">,</span> <span class="n">JWTError</span>
 
@@ -117,7 +288,7 @@
 <p class="box-t">Keep SECRET_KEY out of GitHub</p>
 <p>Anyone with the key can make a valid token for <strong>any</strong> user, including admin. In real projects, read it from an environment variable (<code>os.environ["SECRET_KEY"]</code> or a <code>.env</code> file) and never commit it.</p>
 </div>
-<h2 id="auth-jwt--6-reading-the-token-on-every-request-get-current-user">6. Reading the token on every request: get_current_user</h2>
+<h2 id="auth-jwt--12-reading-the-token-on-every-request-get-current-user">12. Reading the token on every request: get_current_user</h2>
 <div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">OAuth2PasswordBearer</span>
 
 <span class="n">oauth2_bearer</span> <span class="o">=</span> <span class="n">OAuth2PasswordBearer</span><span class="p">(</span><span class="n">tokenUrl</span><span class="o">=</span><span class="s1">'auth/token'</span><span class="p">)</span>
@@ -143,7 +314,7 @@
 <li><strong><code>jwt.decode(...)</code></strong> checks the signature <strong>and</strong> the <code>exp</code> time. A fake, edited or expired token raises <strong><code>JWTError</code></strong> → 401.</li>
 <li>If it's valid, we return a small dict: <code>{'username': ..., 'id': ..., 'user_role': ...}</code>. That dict is what every protected endpoint receives as <code>user</code> (next station).</li>
 </ul>
-<h2 id="auth-jwt--7-the-authorize-button-in-docs">7. The Authorize button in /docs</h2>
+<h2 id="auth-jwt--13-the-authorize-button-in-docs">13. The Authorize button in /docs</h2>
 <p>Because <code>get_current_user</code> uses <code>OAuth2PasswordBearer</code>, /docs shows a padlock on protected endpoints and an <strong>Authorize</strong> button at the top.</p>
 <ol>
 <li>Sign up with <code>POST /auth/</code>.</li>
@@ -172,6 +343,16 @@
 <button class="opt" type="button" data-i="1">Reads the Bearer token from the Authorization header, and tells /docs where to log in</button>
 <button class="opt" type="button" data-i="2">Hashes the password</button>
 </div><p class="exp" hidden>It's the dependency that pulls the token out of each request.</p></div>
+<div class="q" data-correct="0"><p class="qt">Every JWT starts with <code>eyJ</code>. Why?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It's <code>{"</code> in Base64URL, and every header is a JSON object</button>
+<button class="opt" type="button" data-i="1">It's a secret code for HS256</button>
+<button class="opt" type="button" data-i="2">It stands for "encrypted JSON"</button>
+</div><p class="exp" hidden>The header JSON always begins with <code>{"</code>, which always encodes to <code>eyJ</code>.</p></div>
+<div class="q" data-correct="1"><p class="qt">A user logs out, but someone copied their token. What happens with the course's code?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The token stops working immediately</button>
+<button class="opt" type="button" data-i="1">The token keeps working until it expires</button>
+<button class="opt" type="button" data-i="2">The server deletes the token from the database</button>
+</div><p class="exp" hidden>JWTs are stateless: there's nothing to delete. Short expiry, refresh tokens or a blocklist limit the damage.</p></div>
 <div class="q" data-correct="0"><p class="qt">What does the <code>exp</code> claim do?</p><div class="opts">
 <button class="opt" type="button" data-i="0">After that time, <code>jwt.decode</code> refuses the token</button>
 <button class="opt" type="button" data-i="1">It's when the user's account expires</button>
@@ -186,5 +367,7 @@
 <li>A <strong>JWT</strong> = header.payload.signature. Payload is readable; the <strong>signature</strong> (HS256 + SECRET_KEY) makes it tamper-proof. <code>exp</code> makes it expire.</li>
 <li><code>create_access_token</code> → <code>jwt.encode</code>. <code>get_current_user</code> → <code>jwt.decode</code>, 401 on <code>JWTError</code>.</li>
 <li><code>OAuth2PasswordBearer</code> reads the header and powers the <strong>Authorize</strong> button. Keep <code>SECRET_KEY</code> secret.</li>
+<li>Token = Base64URL(header) . Base64URL(payload) . HMAC-SHA256(those two, SECRET_KEY). Signed, not secret.</li>
+<li>Logout can't revoke a JWT: keep <code>exp</code> short; real apps add refresh tokens.</li>
 </ul>
 </div>

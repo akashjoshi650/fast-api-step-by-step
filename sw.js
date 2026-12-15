@@ -1,12 +1,16 @@
 // Service worker: caches the whole guide so it works offline.
-const CACHE = "fastapi-stations-a3e517cc8e";
+const CACHE = "fastapi-stations-9fbc6b3eb8";
 const FILES = [
   "./",
   "app.js",
+  "chapters/alembic.html",
   "chapters/auth-jwt.html",
   "chapters/db-crud.html",
+  "chapters/deploy.html",
   "chapters/fastapi-uvicorn.html",
+  "chapters/full-stack.html",
   "chapters/get-path-query.html",
+  "chapters/job-ready.html",
   "chapters/param-validation.html",
   "chapters/post-put-delete.html",
   "chapters/postgres-mysql.html",
@@ -16,6 +20,7 @@ const FILES = [
   "chapters/sqlalchemy.html",
   "chapters/start-here.html",
   "chapters/status-codes.html",
+  "chapters/testing.html",
   "chapters/users-hashing.html",
   "code.css",
   "demos.js",

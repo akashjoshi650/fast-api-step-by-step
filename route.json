@@ -17,7 +17,7 @@
       "color": "red"
     },
     {
-      "name": "Ship it",
+      "name": "Projects 3.5\u20135 and shipping it",
       "color": "purple"
     }
   ],
@@ -108,31 +108,31 @@
     },
     {
       "id": "alembic",
-      "title": "Alembic: Database Migrations",
+      "title": "Alembic: Database Migrations (Project 3.5)",
       "short": "Alembic",
       "part": 4
     },
     {
       "id": "testing",
-      "title": "Testing with pytest",
+      "title": "Testing with pytest (Project 4)",
       "short": "Testing",
       "part": 4
     },
     {
       "id": "full-stack",
-      "title": "Full Stack with Jinja Templates",
+      "title": "Full Stack with Jinja Templates (Project 5)",
       "short": "Full stack",
       "part": 4
     },
     {
       "id": "deploy",
-      "title": "Deploying a FastAPI App",
+      "title": "Git, GitHub and Deploying",
       "short": "Deploy",
       "part": 4
     },
     {
       "id": "job-ready",
-      "title": "Cheat Sheet and Interview Questions",
+      "title": "Cheat Sheet and 50 Interview Questions",
       "short": "Job ready",
       "part": 4
     }

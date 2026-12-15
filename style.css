@@ -339,3 +339,12 @@ pre.json{margin:0;background:var(--code);color:#e6edf3;border-radius:10px;paddin
 .reqbar input[type=checkbox],.tick input{flex:none;height:18px;width:18px;min-width:0;padding:0}
 .jwttok code.tok{background:var(--soft);border:1px solid var(--line);padding:8px 10px;border-radius:8px}
 .tdot{color:var(--ink);font-size:1.3em}
+
+/* projects 3.5-5 demos */
+.jpreview{background:#fff;color:#222;border-radius:10px;padding:10px 12px;min-height:80px;font:14px/1.5 system-ui,sans-serif;border:1px solid var(--line)}
+.jpreview table{border-collapse:collapse}.jpreview td{padding:4px 10px;border-bottom:1px solid #ddd}.jpreview tr.done td{background:#d4edda}
+.jpreview a{color:#0e76a8}.jpreview nav{background:#0e76a8;color:#fff;padding:6px 10px;border-radius:6px}.jpreview nav a{color:#fff}
+.mini-nav{background:#0e76a8;color:#fff;font:600 13px system-ui,sans-serif;padding:6px 10px;border-radius:6px 6px 0 0}
+.mini-card{background:#fff;color:#222;font:13px/1.6 system-ui,sans-serif;padding:10px;border:1px solid #ddd;border-top:0;border-radius:0 0 6px 6px}
+.mini-in{border:1px solid #ccc;border-radius:4px;padding:2px 8px;margin:4px 0;color:#444}
+.mini-btn{display:inline-block;background:#007bff;color:#fff;border-radius:4px;padding:2px 10px;margin-top:6px}

@@ -1,0 +1,312 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>A one-page <strong>cheat sheet</strong> of everything in the course</li>
+<li><strong>50 interview questions</strong> with short, clear answers, from basics to auth, databases, testing and deployment</li>
+<li>What to improve in the course's Todo app to turn it into a <strong>portfolio project</strong></li>
+</ul>
+</div>
+<p>The last station: everything in one place, for revision and interviews.</p>
+<h2 id="job-ready--1-cheat-sheet">1. Cheat sheet</h2>
+<h3>Running</h3>
+<div class="hl"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>fastapienv<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>fastapienv<span class="se">\S</span>cripts<span class="se">\a</span>ctivate
+pip<span class="w"> </span>install<span class="w"> </span>fastapi<span class="w"> </span>uvicorn
+uvicorn<span class="w"> </span>main:app<span class="w"> </span>--reload<span class="w">                 </span><span class="c1"># Projects 1–3.5 (run inside the folder)</span>
+uvicorn<span class="w"> </span>TodoApp.main:app<span class="w"> </span>--reload<span class="w">         </span><span class="c1"># Projects 4–5 (run from the folder above)</span>
+pytest<span class="w"> </span>-v
+alembic<span class="w"> </span>upgrade<span class="w"> </span>head
+</code></pre></div>
+
+<h3>Endpoints and parameters</h3>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">Body</span><span class="p">,</span> <span class="n">Path</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">status</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s1">'/todos'</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s1">'todos'</span><span class="p">])</span>
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_200_OK</span><span class="p">)</span>        <span class="c1"># path parameter</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span> <span class="o">...</span>
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>                                                  <span class="c1"># query parameter</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">by_rating</span><span class="p">(</span><span class="n">rating</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)):</span> <span class="o">...</span>
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>            <span class="c1"># body (Pydantic)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create</span><span class="p">(</span><span class="n">todo</span><span class="p">:</span> <span class="n">TodoRequest</span><span class="p">):</span> <span class="o">...</span>
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+
+<span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s1">'Todo not found.'</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">router</span><span class="p">)</span>
+</code></pre></div>
+
+<h3>Pydantic</h3>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">TodoRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">priority</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">lt</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+    <span class="n">complete</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"json_schema_extra"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"example"</span><span class="p">:</span> <span class="p">{</span><span class="o">...</span><span class="p">}}}</span>
+
+<span class="n">obj</span> <span class="o">=</span> <span class="n">Todos</span><span class="p">(</span><span class="o">**</span><span class="n">todo_request</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+</code></pre></div>
+
+<h3>SQLAlchemy</h3>
+<div class="hl"><pre><span></span><code><span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL</span><span class="p">,</span> <span class="n">connect_args</span><span class="o">=</span><span class="p">{</span><span class="s1">'check_same_thread'</span><span class="p">:</span> <span class="kc">False</span><span class="p">})</span>   <span class="c1"># SQLite only</span>
+<span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">Base</span> <span class="o">=</span> <span class="n">declarative_base</span><span class="p">()</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Todos</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s1">'todos'</span>
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">owner_id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"users.id"</span><span class="p">))</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">():</span>
+    <span class="n">db</span> <span class="o">=</span> <span class="n">SessionLocal</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span> <span class="k">yield</span> <span class="n">db</span>
+    <span class="k">finally</span><span class="p">:</span> <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+<span class="n">db_dependency</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)]</span>
+
+<span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">uid</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>   <span class="c1"># .all()</span>
+<span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">obj</span><span class="p">);</span> <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">();</span> <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+
+<h3>Auth</h3>
+<div class="hl"><pre><span></span><code><span class="n">bcrypt_context</span> <span class="o">=</span> <span class="n">CryptContext</span><span class="p">(</span><span class="n">schemes</span><span class="o">=</span><span class="p">[</span><span class="s1">'bcrypt'</span><span class="p">],</span> <span class="n">deprecated</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">)</span>
+<span class="n">bcrypt_context</span><span class="o">.</span><span class="n">hash</span><span class="p">(</span><span class="n">pw</span><span class="p">);</span>  <span class="n">bcrypt_context</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">pw</span><span class="p">,</span> <span class="n">hashed</span><span class="p">)</span>
+
+<span class="n">oauth2_bearer</span> <span class="o">=</span> <span class="n">OAuth2PasswordBearer</span><span class="p">(</span><span class="n">tokenUrl</span><span class="o">=</span><span class="s1">'auth/token'</span><span class="p">)</span>
+<span class="n">jwt</span><span class="o">.</span><span class="n">encode</span><span class="p">({</span><span class="s1">'sub'</span><span class="p">:</span> <span class="n">username</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="n">uid</span><span class="p">,</span> <span class="s1">'role'</span><span class="p">:</span> <span class="n">role</span><span class="p">,</span> <span class="s1">'exp'</span><span class="p">:</span> <span class="n">expires</span><span class="p">},</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithm</span><span class="o">=</span><span class="s1">'HS256'</span><span class="p">)</span>
+<span class="n">jwt</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">token</span><span class="p">,</span> <span class="n">SECRET_KEY</span><span class="p">,</span> <span class="n">algorithms</span><span class="o">=</span><span class="p">[</span><span class="s1">'HS256'</span><span class="p">])</span>        <span class="c1"># raises JWTError</span>
+<span class="n">form_data</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">OAuth2PasswordRequestForm</span><span class="p">,</span> <span class="n">Depends</span><span class="p">()]</span>
+<span class="n">user_dependency</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_current_user</span><span class="p">)]</span>
+</code></pre></div>
+
+<h3>Testing</h3>
+<div class="hl"><pre><span></span><code><span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_db</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_get_db</span>
+<span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_current_user</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_get_current_user</span>
+
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_todo</span><span class="p">():</span>
+    <span class="o">...</span><span class="p">;</span> <span class="k">yield</span> <span class="n">todo</span><span class="p">;</span> <span class="o">...</span><span class="n">cleanup</span><span class="o">...</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_read</span><span class="p">(</span><span class="n">test_todo</span><span class="p">):</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todos/todo/1"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span> <span class="ow">and</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s1">'title'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'Learn to code!'</span>
+</code></pre></div>
+
+<h3>Status codes</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>200 OK</td>
+<td>read worked</td>
+</tr>
+<tr>
+<td>201 Created</td>
+<td>something new was made</td>
+</tr>
+<tr>
+<td>204 No Content</td>
+<td>update or delete worked, no body</td>
+</tr>
+<tr>
+<td>302 Found</td>
+<td>redirect (pages)</td>
+</tr>
+<tr>
+<td>401 Unauthorized</td>
+<td>not logged in / bad token / wrong password</td>
+</tr>
+<tr>
+<td>403 Forbidden</td>
+<td>logged in, not allowed</td>
+</tr>
+<tr>
+<td>404 Not Found</td>
+<td>no such item (or not yours)</td>
+</tr>
+<tr>
+<td>405 Method Not Allowed</td>
+<td>path exists, wrong method</td>
+</tr>
+<tr>
+<td>422 Unprocessable Entity</td>
+<td>validation failed</td>
+</tr>
+<tr>
+<td>500 Internal Server Error</td>
+<td>your code crashed</td>
+</tr>
+</tbody>
+</table>
+<h2 id="job-ready--2-interview-questions-basics">2. Interview questions: basics</h2>
+<p><strong>1. What is FastAPI?</strong>
+A modern Python web framework for building APIs. It uses type hints to validate data (with Pydantic), generates OpenAPI docs automatically, and supports <code>async</code>. It's built on Starlette (the web part) and Pydantic (the data part).</p>
+<p><strong>2. Why is FastAPI fast?</strong>
+It runs on ASGI with an async event loop (Starlette + Uvicorn), so one process can handle many requests that are waiting on I/O at the same time. It's also "fast to write": type hints replace a lot of manual parsing and validation.</p>
+<p><strong>3. What is Uvicorn? What is ASGI?</strong>
+Uvicorn is an <strong>ASGI server</strong>: the program that listens on a port and passes requests to your app. ASGI is the standard interface between async Python servers and frameworks (the async successor of WSGI, which Flask and Django traditionally use).</p>
+<p><strong>4. <code>async def</code> vs <code>def</code> for endpoints?</strong>
+<code>async def</code> runs on the event loop; use it when you <code>await</code> things (async DB drivers, HTTP calls). Plain <code>def</code> endpoints are run in a thread pool, so blocking code there doesn't freeze the server. Never call slow blocking code (like <code>time.sleep</code> or a sync DB call that takes long) inside <code>async def</code>.</p>
+<p><strong>5. Path vs query parameters?</strong>
+Path parameters are part of the URL path (<code>/books/3</code>), always required, used to identify one resource, and take part in route matching. Query parameters come after <code>?</code> (<code>?rating=5</code>), are optional if they have a default, and are used to filter or sort. Validate them with <code>Path()</code> and <code>Query()</code>.</p>
+<p><strong>6. Why does route order matter?</strong>
+FastAPI checks routes top to bottom and uses the first match. A dynamic route like <code>/books/{title}</code> declared before <code>/books/mybook</code> will capture <code>mybook</code> as a title. Declare fixed paths first.</p>
+<p><strong>7. What happens when the request body is invalid?</strong>
+Pydantic validation fails before your function runs, and FastAPI returns <strong>422</strong> with a <code>detail</code> list giving <code>loc</code>, <code>msg</code> and <code>type</code> for each problem.</p>
+<p><strong>8. PUT vs PATCH?</strong>
+PUT replaces the whole resource (send every field). PATCH updates only the fields you send.</p>
+<p><strong>9. What are <code>/docs</code> and <code>/redoc</code>?</strong>
+Auto-generated documentation from the app's OpenAPI schema: Swagger UI (interactive, with "Try it out") and ReDoc (read-only). The raw schema is at <code>/openapi.json</code>.</p>
+<p><strong>10. What is <code>Annotated</code> for?</strong>
+It attaches extra metadata to a type: <code>Annotated[int, Path(gt=0)]</code> or <code>Annotated[Session, Depends(get_db)]</code>. It keeps the real type visible to editors and lets you reuse the combination as an alias.</p>
+<h2 id="job-ready--3-interview-questions-pydantic-and-validation">3. Interview questions: Pydantic and validation</h2>
+<p><strong>11. What is Pydantic?</strong>
+A library that validates and converts data using Python type hints. In FastAPI, models that inherit from <code>BaseModel</code> describe request and response bodies.</p>
+<p><strong>12. <code>Field</code> vs <code>Path</code> vs <code>Query</code>?</strong>
+Same kinds of rules (<code>gt</code>, <code>lt</code>, <code>min_length</code>, <code>max_length</code>, defaults, descriptions), different places: <code>Field</code> for model fields (the body), <code>Path</code> for path parameters, <code>Query</code> for query parameters.</p>
+<p><strong>13. <code>model_dump()</code> vs <code>dict()</code>?</strong>
+Same job (model → dict). <code>model_dump()</code> is Pydantic v2; <code>.dict()</code> is the v1 name.</p>
+<p><strong>14. What does <code>response_model</code> do?</strong>
+Declares what the endpoint returns. FastAPI validates and <strong>filters</strong> the output to that model and documents it, which is how you avoid leaking fields like <code>hashed_password</code>.</p>
+<p><strong>15. Why separate a request model from the database model?</strong>
+They have different jobs: the request model says what a client may send (no <code>id</code>, no <code>owner_id</code>), the DB model says how data is stored. It prevents clients from setting fields they shouldn't.</p>
+<h2 id="job-ready--4-interview-questions-databases">4. Interview questions: databases</h2>
+<p><strong>16. What is an ORM? Pros and cons?</strong>
+Object Relational Mapper: tables as classes, rows as objects, SQL generated for you. Pros: less SQL, safer from injection, switch databases easily. Cons: can hide slow queries (like N+1), and complex queries are sometimes easier in raw SQL.</p>
+<p><strong>17. Engine vs Session in SQLAlchemy?</strong>
+The engine manages connections to the database (one per app). A session is a unit of work: you query, add and change objects, then <code>commit</code> (one per request).</p>
+<p><strong>18. Why a new session per request, and why <code>yield</code> in <code>get_db</code>?</strong>
+Sessions aren't safe to share between concurrent requests. <code>yield</code> gives the session to the endpoint and the <code>finally</code> closes it after the response, even on errors, so connections are never leaked.</p>
+<p><strong>19. What is dependency injection in FastAPI?</strong>
+Endpoints declare what they need with <code>Depends(...)</code> (a DB session, the current user), and FastAPI builds those values, caches them per request, and runs cleanup. It makes code reusable and easy to test (dependencies can be overridden).</p>
+<p><strong>20. What happens if you forget <code>db.commit()</code>?</strong>
+With <code>autocommit=False</code>, nothing is saved; the changes are discarded when the session closes.</p>
+<p><strong>21. Primary key vs foreign key?</strong>
+A primary key uniquely identifies a row. A foreign key is a column that references another table's primary key (<code>todos.owner_id</code> → <code>users.id</code>), linking rows across tables.</p>
+<p><strong>22. Why doesn't <code>create_all</code> update tables? What do you use instead?</strong>
+It only creates missing tables. Schema changes are done with <strong>migrations</strong>, using <strong>Alembic</strong>: <code>alembic revision --autogenerate</code>, then <code>alembic upgrade head</code>.</p>
+<p><strong>23. What's in an Alembic migration?</strong>
+An <code>upgrade()</code> (apply the change, e.g. <code>op.add_column</code>), a <code>downgrade()</code> (undo it), its <code>revision</code> id and its <code>down_revision</code> (the previous one). Alembic records the current revision in the <code>alembic_version</code> table.</p>
+<p><strong>24. SQLite vs PostgreSQL?</strong>
+SQLite is a file, zero setup, one writer at a time: great for learning, tests and small apps. PostgreSQL is a server built for many concurrent users: the usual production choice. With SQLAlchemy, switching is mostly changing the URL.</p>
+<p><strong>25. How do you avoid SQL injection?</strong>
+Never build SQL by joining strings with user input. Use the ORM or parameterized queries (<code>text("... WHERE id = :id")</code> with parameters), which send values separately from the SQL.</p>
+<h2 id="job-ready--5-interview-questions-authentication-and-security">5. Interview questions: authentication and security</h2>
+<p><strong>26. Authentication vs authorization?</strong>
+Authentication: who are you (login, token check). Authorization: what you're allowed to do (owner checks, roles like admin).</p>
+<p><strong>27. How should passwords be stored?</strong>
+Never in plain text. Store a slow, salted hash (bcrypt, argon2). At login, hash the attempt and compare with <code>verify</code>.</p>
+<p><strong>28. What is a salt?</strong>
+Random data added to each password before hashing, stored inside the hash. Identical passwords get different hashes, and precomputed rainbow tables don't work.</p>
+<p><strong>29. What's inside a JWT?</strong>
+Three Base64URL parts: header (algorithm), payload (claims like <code>sub</code>, <code>exp</code>, <code>role</code>), and signature (HMAC of the first two with the secret key). The payload is readable by anyone; the signature makes it tamper-proof.</p>
+<p><strong>30. How does the server verify a JWT?</strong>
+It recomputes the signature over <code>header.payload</code> with its secret and compares; then checks <code>exp</code>. Any mismatch or expiry raises an error → 401.</p>
+<p><strong>31. Can you log out a JWT?</strong>
+Not by itself: it's stateless and stays valid until <code>exp</code>. Use short-lived access tokens, refresh tokens, and a server-side blocklist (by <code>jti</code>) if you need instant revocation.</p>
+<p><strong>32. Access token vs refresh token?</strong>
+The access token is short-lived and sent on every request. The refresh token is long-lived, stored more safely, and used only to get new access tokens.</p>
+<p><strong>33. HS256 vs RS256?</strong>
+HS256 signs and verifies with one shared secret. RS256 signs with a private key and verifies with a public key, so many services can verify tokens without being able to create them.</p>
+<p><strong>34. Where should a browser keep a JWT?</strong>
+An <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite</code> cookie (JavaScript can't read it, so XSS can't steal it), or in memory. <code>localStorage</code> is readable by any script on the page.</p>
+<p><strong>35. What does <code>OAuth2PasswordBearer</code> do?</strong>
+It's a dependency that extracts the token from the <code>Authorization: Bearer</code> header (401 if missing) and tells the OpenAPI docs where the login URL is, which enables the Authorize button.</p>
+<p><strong>36. Why is the login endpoint a form?</strong>
+The OAuth2 password flow specifies <code>username</code> and <code>password</code> as form fields. FastAPI's <code>OAuth2PasswordRequestForm</code> reads them (needs <code>python-multipart</code>).</p>
+<p><strong>37. 401 vs 403?</strong>
+401: not authenticated (no or invalid credentials). 403: authenticated but not permitted.</p>
+<p><strong>38. Why return 404 instead of 403 for someone else's todo?</strong>
+So users can't discover which ids exist. Filtering by <code>owner_id</code> makes other people's items look like they don't exist.</p>
+<p><strong>39. What is CORS?</strong>
+A browser rule that blocks JavaScript on one origin from calling an API on another unless the API allows it. In FastAPI: <code>CORSMiddleware</code> with <code>allow_origins=[...]</code>.</p>
+<p><strong>40. Where do secrets like <code>SECRET_KEY</code> go?</strong>
+In environment variables (or a secrets manager), never in code or Git.</p>
+<h2 id="job-ready--6-interview-questions-testing-and-deployment">6. Interview questions: testing and deployment</h2>
+<p><strong>41. How do you test a FastAPI app?</strong>
+With pytest and <code>TestClient(app)</code>, which calls the app in memory. Use a separate test database and <code>app.dependency_overrides</code> to replace <code>get_db</code> and <code>get_current_user</code>.</p>
+<p><strong>42. What is a pytest fixture?</strong>
+A function that prepares data or resources for tests, requested by name as an argument. With <code>yield</code>, cleanup runs after the test.</p>
+<p><strong>43. Unit vs integration test?</strong>
+Unit: one function in isolation (<code>authenticate_user</code>). Integration: several parts together through the API (POST, then check the database).</p>
+<p><strong>44. How do you test an async function?</strong>
+Mark the test <code>@pytest.mark.asyncio</code>, make it <code>async def</code>, and <code>await</code> the function (needs <code>pytest-asyncio</code>).</p>
+<p><strong>45. How do you test that a function raises an error?</strong>
+<code>with pytest.raises(HTTPException) as excinfo:</code> around the call, then check <code>excinfo.value.status_code</code>.</p>
+<p><strong>46. How do you run FastAPI in production?</strong>
+Uvicorn without <code>--reload</code>, on <code>--host 0.0.0.0 --port $PORT</code>, often with several workers (<code>--workers</code> or Gunicorn with <code>UvicornWorker</code>), behind HTTPS, with a managed database and secrets in environment variables.</p>
+<p><strong>47. Why <code>0.0.0.0</code> instead of <code>127.0.0.1</code>?</strong>
+<code>127.0.0.1</code> only accepts connections from the same machine; <code>0.0.0.0</code> listens on all interfaces so outside traffic can reach the app.</p>
+<p><strong>48. What does a health-check endpoint do?</strong>
+A simple endpoint like <code>GET /healthy</code> → <code>{"status": "Healthy"}</code> that load balancers and hosting platforms ping to know the app is up.</p>
+<p><strong>49. How would you containerise the app?</strong>
+A <code>Dockerfile</code> based on <code>python:3.x-slim</code>: copy <code>requirements.txt</code>, <code>pip install</code>, copy the code, <code>CMD uvicorn TodoApp.main:app --host 0.0.0.0 --port 8000</code>. Run the database as another container or a managed service.</p>
+<p><strong>50. How do you serve HTML from FastAPI?</strong>
+<code>Jinja2Templates</code> + <code>TemplateResponse("page.html", {"request": request, ...})</code>, static files with <code>app.mount("/static", StaticFiles(directory=...))</code>, and <code>RedirectResponse</code> for redirects.</p>
+<p>Test yourself:</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="0"><p class="qt">A dynamic route <code>/items/{name}</code> is declared before <code>/items/latest</code>. What does <code>GET /items/latest</code> hit?</p><div class="opts">
+<button class="opt" type="button" data-i="0">The dynamic route, with name = "latest"</button>
+<button class="opt" type="button" data-i="1">The /items/latest route</button>
+<button class="opt" type="button" data-i="2">404</button>
+</div><p class="exp" hidden>First match wins; put fixed paths first.</p></div>
+<div class="q" data-correct="1"><p class="qt">Which status code means "you're logged in but not allowed"?</p><div class="opts">
+<button class="opt" type="button" data-i="0">401</button>
+<button class="opt" type="button" data-i="1">403</button>
+<button class="opt" type="button" data-i="2">422</button>
+</div><p class="exp" hidden>401 = not authenticated, 403 = not authorized.</p></div>
+<div class="q" data-correct="1"><p class="qt">What makes a JWT tamper-proof?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Base64 encoding</button>
+<button class="opt" type="button" data-i="1">The signature computed with the server's secret key</button>
+<button class="opt" type="button" data-i="2">The <code>exp</code> claim</button>
+</div><p class="exp" hidden>Anyone can read and re-encode the payload, but not re-sign it.</p></div>
+<div class="q" data-correct="0"><p class="qt">How do tests avoid touching the real database?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A separate test database and <code>app.dependency_overrides[get_db]</code></button>
+<button class="opt" type="button" data-i="1">They delete the real database first</button>
+<button class="opt" type="button" data-i="2">FastAPI does it automatically</button>
+</div><p class="exp" hidden>Override the dependency that provides sessions.</p></div>
+<div class="q" data-correct="1"><p class="qt">You add a column to a model in production. What do you run?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Restart the server so <code>create_all</code> adds it</button>
+<button class="opt" type="button" data-i="1">An Alembic migration (<code>alembic upgrade head</code>)</button>
+<button class="opt" type="button" data-i="2">Delete the database</button>
+</div><p class="exp" hidden><code>create_all</code> never alters existing tables.</p></div>
+<div class="q" data-correct="1"><p class="qt">Where should <code>SECRET_KEY</code> live in production?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Hard-coded in auth.py</button>
+<button class="opt" type="button" data-i="1">In an environment variable or secrets manager</button>
+<button class="opt" type="button" data-i="2">In the JWT payload</button>
+</div><p class="exp" hidden>Never in code, Git or tokens.</p></div>
+</div>
+<h2 id="job-ready--7-turn-the-todo-app-into-a-portfolio-project">7. Turn the Todo app into a portfolio project</h2>
+<p>The course app is a solid base. These upgrades show an interviewer you understand <em>why</em>, not just <em>how</em>:</p>
+<ol>
+<li><strong>Response models</strong> for users and todos, so <code>hashed_password</code> never leaves the server.</li>
+<li><strong>Real authorization</strong>: everyone signs up as <code>user</code>; return <strong>403</strong> for non-admins; owner check on the edit page.</li>
+<li><strong>Secrets and config</strong> from environment variables (<code>pydantic-settings</code>), with a <code>.env.example</code> in the repo.</li>
+<li><strong>Refresh tokens</strong> and an <code>HttpOnly</code> cookie set by the server.</li>
+<li><strong>Validation</strong>: <code>EmailStr</code> for email, password length rules, unique username/email checked with a clean <strong>409 Conflict</strong> instead of a 500.</li>
+<li><strong>One <code>get_db</code></strong> in <code>database.py</code> instead of a copy in every router.</li>
+<li><strong>Pagination and filters</strong>: <code>GET /todos?complete=false&amp;limit=20&amp;offset=0</code>.</li>
+<li><strong>Tests for the failure cases</strong> (non-admin, someone else's todo, expired token) and a coverage report (<code>pytest --cov</code>).</li>
+<li><strong>Docker + docker-compose</strong> (app + Postgres), and <strong>GitHub Actions</strong> running the tests on every push.</li>
+<li><strong>A README</strong> with a screenshot, the live link, the stack, and how to run it locally.</li>
+</ol>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Know the flow cold: request → route match → dependencies (<code>get_db</code>, <code>get_current_user</code>) → validation → your code → response model → status code.</li>
+<li>Be able to explain: path vs query, 401 vs 403 vs 404 vs 422, session per request, hashing with salt, how JWT signatures work, migrations, dependency overrides in tests, production settings.</li>
+<li>A portfolio version of the Todo app with the 10 upgrades above beats a dozen tutorial clones.</li>
+</ul>
+</div>
