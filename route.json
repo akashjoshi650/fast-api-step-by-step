@@ -19,6 +19,10 @@
     {
       "name": "Projects 3.5\u20135 and shipping it",
       "color": "purple"
+    },
+    {
+      "name": "Beyond the course: job-ready extras",
+      "color": "teal"
     }
   ],
   "stations": [
@@ -131,10 +135,46 @@
       "part": 4
     },
     {
+      "id": "headers-cookies",
+      "title": "Headers, Cookies and the Request Object",
+      "short": "Headers & cookies",
+      "part": 5
+    },
+    {
+      "id": "forms-files-responses",
+      "title": "Forms, File Uploads and Response Models",
+      "short": "Forms, files, responses",
+      "part": 5
+    },
+    {
+      "id": "middleware-cors-errors",
+      "title": "Middleware, CORS and Custom Error Handling",
+      "short": "Middleware & CORS",
+      "part": 5
+    },
+    {
+      "id": "async-background",
+      "title": "Async vs Sync, Background Tasks and Lifespan",
+      "short": "Async & background",
+      "part": 5
+    },
+    {
+      "id": "settings-structure",
+      "title": "Settings, Logging and Project Structure",
+      "short": "Settings & structure",
+      "part": 5
+    },
+    {
+      "id": "production-extras",
+      "title": "Pagination, Rate Limits, Caching, WebSockets and Docker",
+      "short": "Production extras",
+      "part": 5
+    },
+    {
       "id": "job-ready",
-      "title": "Cheat Sheet and 50 Interview Questions",
+      "title": "Cheat Sheet and 65 Interview Questions",
       "short": "Job ready",
-      "part": 4
+      "part": 5
     }
   ]
 }

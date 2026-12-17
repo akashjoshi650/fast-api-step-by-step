@@ -1,0 +1,262 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What <code>async def</code> really means, and when plain <code>def</code> is the better choice</li>
+<li>The mistake that freezes your whole server: blocking code inside <code>async def</code></li>
+<li>Calling other APIs without blocking, with <code>httpx.AsyncClient</code></li>
+<li><code>BackgroundTasks</code>: sending an email <em>after</em> the response goes out</li>
+<li>When you need a real task queue (Celery, RQ, ARQ) instead</li>
+<li><code>lifespan</code>: code that runs once at startup and shutdown</li>
+<li>Dependencies with <code>yield</code>, classes as dependencies, and sub-dependencies</li>
+</ul>
+</div>
+<p>The course writes <code>async def</code> everywhere but never says why. "When do you use <code>async def</code> vs <code>def</code> in FastAPI?" is one of the most common FastAPI interview questions. This station answers it properly.</p>
+<h2 id="async-background--1-what-async-means">1. What async means</h2>
+<p>A web server spends most of its time <strong>waiting</strong>: for the database, for another API, for a file. <strong>Async</strong> lets one worker handle other requests while it waits, instead of standing idle.</p>
+<div class="box analogy">
+<p class="box-t">Think of it like a dosa counter</p>
+<p>A <strong>sync</strong> cook takes one order, pours the batter, and stares at the tawa for two minutes until it's done. Then the next order. An <strong>async</strong> cook pours the batter, and while it cooks takes the next order and pours that one too. Same one cook, many more dosas per hour. But if the cook stops to <em>chop onions by hand for five minutes</em> (heavy work that can't be paused), everyone waits.</p>
+</div>
+<p>In Python:</p>
+<ul>
+<li><strong><code>async def</code></strong> makes a <em>coroutine</em>. Inside it, <strong><code>await something()</code></strong> means "pause me here and let others run until this is ready".</li>
+<li>You can only <code>await</code> things that are async-aware (an async database driver, <code>httpx.AsyncClient</code>, <code>asyncio.sleep</code>).</li>
+<li>All the requests share <strong>one event loop</strong>. If one coroutine does slow work <em>without</em> <code>await</code>, it blocks everybody.</li>
+</ul>
+<h2 id="async-background--2-async-def-vs-def-in-fastapi">2. async def vs def in FastAPI</h2>
+<p>FastAPI handles the two differently:</p>
+<table>
+<thead>
+<tr>
+<th>You write</th>
+<th>FastAPI runs it</th>
+<th>Use it when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>async def</code></td>
+<td>directly on the event loop</td>
+<td>everything slow inside is <code>await</code>ed (async libraries)</td>
+</tr>
+<tr>
+<td><code>def</code></td>
+<td>in a <strong>thread pool</strong>, so it can't block the loop</td>
+<td>you call <strong>blocking</strong> libraries: normal SQLAlchemy <code>Session</code>, <code>requests</code>, <code>time.sleep</code>, file I/O</td>
+</tr>
+</tbody>
+</table>
+<p>Here's the trap:</p>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span><span class="o">,</span><span class="w"> </span><span class="nn">requests</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/bad"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bad</span><span class="p">():</span>
+    <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>                                 <span class="c1"># blocks the event loop</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.github.com"</span><span class="p">)</span>    <span class="c1"># blocking HTTP call</span>
+    <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+</code></pre></div>
+
+<p>While one request sleeps for 2 seconds, <strong>every</strong> other request to that worker waits too. Fix it one of two ways:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># Fix 1: plain def, so FastAPI runs it in a thread</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/ok-sync"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ok_sync</span><span class="p">():</span>
+    <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.github.com"</span><span class="p">)</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+
+
+<span class="c1"># Fix 2: async all the way down</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span><span class="o">,</span><span class="w"> </span><span class="nn">httpx</span>
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/ok-async"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">ok_async</span><span class="p">():</span>
+    <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.github.com"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+</code></pre></div>
+
+<div class="box key">
+<p class="box-t">The rule of thumb</p>
+<ul>
+<li>Using <strong>async libraries</strong> and <code>await</code>? → <code>async def</code>.</li>
+<li>Using <strong>normal (blocking) libraries</strong>, like the course's sync SQLAlchemy <code>Session</code>? → plain <strong><code>def</code></strong> is actually safer.</li>
+<li>Not sure? <code>def</code> is never <em>wrong</em>; blocking code in <code>async def</code> is.</li>
+</ul>
+</div>
+<div class="box warn">
+<p class="box-t">About the course&#x27;s code</p>
+<p>The Todo app uses <code>async def</code> endpoints with a <strong>sync</strong> SQLAlchemy session. SQLite queries are so fast that you won't notice, but on a busy server with a slow Postgres query, it blocks the loop. For a production version, either switch those endpoints to <code>def</code>, or use SQLAlchemy's async engine (<code>create_async_engine</code> with <code>asyncpg</code>) and <code>await</code> every query.</p>
+</div>
+<p><strong>CPU-heavy work</strong> (resizing big images, ML inference, PDFs) is different: it's not waiting, it's working. Run it in a worker process (<code>await asyncio.to_thread(...)</code> helps a little; a task queue is better, see below).</p>
+<h2 id="async-background--3-backgroundtasks-do-it-after-responding">3. BackgroundTasks: do it after responding</h2>
+<p>Signing up shouldn't make the user wait 3 seconds while an email sends. Respond first, send after:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackgroundTasks</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">send_welcome_email</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="c1"># slow: talks to an SMTP server or an email API</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Sending welcome email to </span><span class="si">{</span><span class="n">email</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">201</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_user</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">CreateUserRequest</span><span class="p">,</span>
+                      <span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">):</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">Users</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="n">request</span><span class="o">.</span><span class="n">email</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="n">request</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">send_welcome_email</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">email</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">first_name</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li>Ask for <strong><code>background_tasks: BackgroundTasks</code></strong>, FastAPI provides it.</li>
+<li><strong><code>add_task(function, *args)</code></strong> queues the function. It runs <strong>after the response is sent</strong>, in the same server process.</li>
+<li>The function can be <code>def</code> or <code>async def</code>.</li>
+</ul>
+<p>Good for: emails, writing an audit log, clearing a cache, a webhook call.</p>
+<h2 id="async-background--4-when-backgroundtasks-isn-t-enough">4. When BackgroundTasks isn't enough</h2>
+<p><code>BackgroundTasks</code> runs inside your web server process. If the server restarts or crashes, the task is <strong>lost</strong>, there are no retries, and heavy tasks slow down your API.</p>
+<p>For real jobs, use a <strong>task queue</strong>: the API puts a job on a queue (in <strong>Redis</strong> or RabbitMQ), and separate <strong>worker</strong> processes take jobs off and run them.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>BackgroundTasks</code></th>
+<th>Task queue (Celery, RQ, ARQ, Dramatiq)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Setup</td>
+<td>nothing</td>
+<td>Redis + a worker process</td>
+</tr>
+<tr>
+<td>Survives a restart</td>
+<td>no</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Retries, scheduling</td>
+<td>no</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Heavy CPU work</td>
+<td>no (slows the API)</td>
+<td>yes (runs elsewhere)</td>
+</tr>
+<tr>
+<td>Example</td>
+<td>welcome email</td>
+<td>video processing, nightly reports, bulk emails</td>
+</tr>
+</tbody>
+</table>
+<div class="box tip">
+<p class="box-t">What to say in an interview</p>
+<p>"For small fire-and-forget work I use <code>BackgroundTasks</code>. For anything long, heavy, or that must not be lost, I use a queue like Celery with Redis, and return a job id so the client can poll the status."</p>
+</div>
+<h2 id="async-background--5-lifespan-startup-and-shutdown">5. lifespan: startup and shutdown</h2>
+<p>Some things should happen <strong>once</strong>: open a connection pool, load an ML model, create a shared HTTP client. Use <strong><code>lifespan</code></strong>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+
+
+<span class="nd">@asynccontextmanager</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+    <span class="c1"># --- startup ---</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">http</span> <span class="o">=</span> <span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"App starting"</span><span class="p">)</span>
+    <span class="k">yield</span>
+    <span class="c1"># --- shutdown ---</span>
+    <span class="k">await</span> <span class="n">app</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">http</span><span class="o">.</span><span class="n">aclose</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"App stopped"</span><span class="p">)</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/weather"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">weather</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">):</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">request</span><span class="o">.</span><span class="n">app</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.example.com/weather"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li>Code <strong>before <code>yield</code></strong> runs when the server starts, before any request.</li>
+<li>Code <strong>after <code>yield</code></strong> runs when the server stops (Ctrl+C, a redeploy).</li>
+<li><strong><code>app.state</code></strong> is a place to keep shared objects.</li>
+<li>Older code uses <code>@app.on_event("startup")</code>. It's <strong>deprecated</strong>; use <code>lifespan</code> in new code.</li>
+</ul>
+<h2 id="async-background--6-more-dependency-patterns">6. More dependency patterns</h2>
+<p>The course uses <code>Depends(get_db)</code> and <code>Depends(get_current_user)</code>. Three more patterns you'll see in real code:</p>
+<p><strong>Dependencies that depend on others</strong> (sub-dependencies):</p>
+<div class="hl"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_current_admin</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"user_role"</span><span class="p">)</span> <span class="o">!=</span> <span class="s2">"admin"</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">403</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Admins only"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">user</span>
+
+<span class="n">admin_dependency</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_current_admin</span><span class="p">)]</span>
+</code></pre></div>
+
+<p>Now admin endpoints just ask for <code>admin_dependency</code>, and the check isn't copy-pasted into every function. FastAPI also <strong>caches</strong> a dependency within one request: if two dependencies both need <code>get_db</code>, they get the same session.</p>
+<p><strong>A class as a dependency</strong>, great for reusable query parameters:</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Pagination</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">skip</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">)):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">skip</span> <span class="o">=</span> <span class="n">skip</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">limit</span> <span class="o">=</span> <span class="n">limit</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todos"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_todos</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span>
+                     <span class="n">page</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Pagination</span><span class="p">,</span> <span class="n">Depends</span><span class="p">()]):</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">user</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])</span>
+              <span class="o">.</span><span class="n">offset</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">skip</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+</code></pre></div>
+
+<p><strong>Dependencies for a whole router:</strong></p>
+<div class="hl"><pre><span></span><code><span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">"/admin"</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"admin"</span><span class="p">],</span>
+                   <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">get_current_admin</span><span class="p">)])</span>
+</code></pre></div>
+
+<p>Every route in that router is now admin-only.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Your endpoint uses the <code>requests</code> library to call another API. Which is correct?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>async def</code> with <code>requests.get(...)</code></button>
+<button class="opt" type="button" data-i="1">Plain <code>def</code> with <code>requests.get(...)</code>, or <code>async def</code> with <code>await httpx.AsyncClient().get(...)</code></button>
+<button class="opt" type="button" data-i="2"><code>async def</code> with <code>await requests.get(...)</code></button>
+</div><p class="exp" hidden><code>requests</code> blocks, so it belongs in a plain def (FastAPI runs it in a thread). <code>requests</code> can't be awaited at all.</p></div>
+<div class="q" data-correct="1"><p class="qt">What happens if you put <code>time.sleep(5)</code> inside an <code>async def</code> endpoint?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Only that request waits</button>
+<button class="opt" type="button" data-i="1">The whole event loop is blocked, so other requests on that worker wait too</button>
+<button class="opt" type="button" data-i="2">FastAPI automatically moves it to a thread</button>
+</div><p class="exp" hidden>FastAPI only uses a thread pool for plain def endpoints.</p></div>
+<div class="q" data-correct="1"><p class="qt">When does a function added with <code>background_tasks.add_task(...)</code> run?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Before the endpoint returns</button>
+<button class="opt" type="button" data-i="1">After the response has been sent, in the same process</button>
+<button class="opt" type="button" data-i="2">On a separate worker machine</button>
+</div><p class="exp" hidden>It's fire-and-forget in the same server process, so it's lost if the server restarts.</p></div>
+<div class="q" data-correct="1"><p class="qt">You need to load a 500 MB ML model once, not on every request. Where?</p><div class="opts">
+<button class="opt" type="button" data-i="0">At the top of every endpoint</button>
+<button class="opt" type="button" data-i="1">In the <code>lifespan</code> function, before <code>yield</code></button>
+<button class="opt" type="button" data-i="2">In a BackgroundTask</button>
+</div><p class="exp" hidden>lifespan's startup code runs once before the first request.</p></div>
+<div class="q" data-correct="1"><p class="qt">How do you make every route in a router admin-only without editing each function?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Add middleware that checks the URL</button>
+<button class="opt" type="button" data-i="1"><code>APIRouter(..., dependencies=[Depends(get_current_admin)])</code></button>
+<button class="opt" type="button" data-i="2">Rename the routes to start with /admin</button>
+</div><p class="exp" hidden>Router-level dependencies run for every route in that router.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li><code>async def</code> + <code>await</code> for async libraries; plain <code>def</code> for blocking ones (sync SQLAlchemy, <code>requests</code>). Never block inside <code>async def</code>.</li>
+<li><code>httpx.AsyncClient</code> for calling other APIs from async code.</li>
+<li><code>BackgroundTasks</code> = small jobs after the response. Celery/RQ + Redis = real, reliable jobs.</li>
+<li><code>lifespan</code> for startup/shutdown (not the old <code>on_event</code>).</li>
+<li>Sub-dependencies, class dependencies and router <code>dependencies=[...]</code> remove copy-paste.</li>
+</ul>
+</div>

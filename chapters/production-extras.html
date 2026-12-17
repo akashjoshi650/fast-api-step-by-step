@@ -1,0 +1,314 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li><strong>Pagination, filtering and sorting</strong> the way real list endpoints do it</li>
+<li><strong>Rate limiting</strong> login and other endpoints with <code>slowapi</code></li>
+<li><strong>Caching</strong> with Redis, and when it's worth it</li>
+<li><strong>WebSockets</strong>: live updates and chat</li>
+<li>Running FastAPI in <strong>Docker</strong>, with workers</li>
+<li><strong>Health checks</strong> and a production security checklist</li>
+</ul>
+</div>
+<p>The last extra station: the things that separate "I finished a course" from "I've thought about running this for real users". You don't need to master each one, but you should be able to explain them and show one or two in your portfolio project.</p>
+<h2 id="production-extras--1-pagination-filtering-and-sorting">1. Pagination, filtering and sorting</h2>
+<p><code>GET /todos</code> returning every row works with 10 todos. With 100,000 it's slow and huge. Every real list endpoint is <strong>paginated</strong>.</p>
+<h3>Offset pagination (simplest)</h3>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">asc</span><span class="p">,</span> <span class="n">desc</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todos"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">TodoPage</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">list_todos</span><span class="p">(</span>
+    <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span>
+    <span class="n">page</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">),</span>
+    <span class="n">complete</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">search</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">50</span><span class="p">),</span>
+    <span class="n">sort</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="s2">"-id"</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="s2">"^-?(id|priority|title)$"</span><span class="p">),</span>
+<span class="p">):</span>
+    <span class="n">q</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">user</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])</span>
+    <span class="k">if</span> <span class="n">complete</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">complete</span> <span class="o">==</span> <span class="n">complete</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">search</span><span class="p">:</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">title</span><span class="o">.</span><span class="n">ilike</span><span class="p">(</span><span class="sa">f</span><span class="s2">"%</span><span class="si">{</span><span class="n">search</span><span class="si">}</span><span class="s2">%"</span><span class="p">))</span>
+
+    <span class="n">field</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">Todos</span><span class="p">,</span> <span class="n">sort</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">"-"</span><span class="p">))</span>
+    <span class="n">q</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">desc</span><span class="p">(</span><span class="n">field</span><span class="p">)</span> <span class="k">if</span> <span class="n">sort</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"-"</span><span class="p">)</span> <span class="k">else</span> <span class="n">asc</span><span class="p">(</span><span class="n">field</span><span class="p">))</span>
+
+    <span class="n">total</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
+    <span class="n">items</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">offset</span><span class="p">((</span><span class="n">page</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">size</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">size</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"items"</span><span class="p">:</span> <span class="n">items</span><span class="p">,</span> <span class="s2">"total"</span><span class="p">:</span> <span class="n">total</span><span class="p">,</span> <span class="s2">"page"</span><span class="p">:</span> <span class="n">page</span><span class="p">,</span> <span class="s2">"size"</span><span class="p">:</span> <span class="n">size</span><span class="p">}</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">TodoPage</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">TodoOut</span><span class="p">]</span>
+    <span class="n">total</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">page</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span>
+</code></pre></div>
+
+<p>Call it like <code>GET /todos?page=2&amp;size=20&amp;complete=false&amp;search=milk&amp;sort=-priority</code>.</p>
+<ul>
+<li><strong><code>le=100</code></strong> on <code>size</code> stops anyone asking for a million rows at once.</li>
+<li>The <strong><code>pattern</code></strong> on <code>sort</code> only allows known column names, so users can't sort by <code>hashed_password</code> or inject anything.</li>
+<li><code>ilike</code> is a case-insensitive search (<code>LIKE</code> in SQL).</li>
+</ul>
+<h3>Cursor pagination (for big or live data)</h3>
+<p>Offset gets slow on deep pages (the database still walks past the skipped rows), and items shift if new ones are added. <strong>Cursor</strong> (keyset) pagination says "give me 20 items <strong>after id 1450</strong>":</p>
+<div class="hl"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/feed"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">feed</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">after_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">)):</span>
+    <span class="n">q</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">after_id</span><span class="p">:</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="n">after_id</span><span class="p">)</span>
+    <span class="n">items</span> <span class="o">=</span> <span class="n">q</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">size</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"items"</span><span class="p">:</span> <span class="n">items</span><span class="p">,</span> <span class="s2">"next_cursor"</span><span class="p">:</span> <span class="n">items</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">id</span> <span class="k">if</span> <span class="n">items</span> <span class="k">else</span> <span class="kc">None</span><span class="p">}</span>
+</code></pre></div>
+
+<p>That's how infinite-scroll feeds (Instagram, Twitter) work. The <code>fastapi-pagination</code> library can do either style for you.</p>
+<h2 id="production-extras--2-rate-limiting">2. Rate limiting</h2>
+<p>Without a limit, someone can try 10,000 passwords a minute on <code>/auth/token</code>. A <strong>rate limit</strong> caps requests per client per time window.</p>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>slowapi
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">slowapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Limiter</span><span class="p">,</span> <span class="n">_rate_limit_exceeded_handler</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">slowapi.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">RateLimitExceeded</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">slowapi.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_remote_address</span>
+
+<span class="n">limiter</span> <span class="o">=</span> <span class="n">Limiter</span><span class="p">(</span><span class="n">key_func</span><span class="o">=</span><span class="n">get_remote_address</span><span class="p">)</span>       <span class="c1"># limit per IP</span>
+<span class="n">app</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">limiter</span> <span class="o">=</span> <span class="n">limiter</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_exception_handler</span><span class="p">(</span><span class="n">RateLimitExceeded</span><span class="p">,</span> <span class="n">_rate_limit_exceeded_handler</span><span class="p">)</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/token"</span><span class="p">)</span>
+<span class="nd">@limiter</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="s2">"5/minute"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login_for_access_token</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">form_data</span><span class="p">:</span> <span class="o">...</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="o">...</span>
+</code></pre></div>
+
+<ul>
+<li>The 6th login attempt in a minute from the same IP gets <strong>429 Too Many Requests</strong>.</li>
+<li>The endpoint <strong>must take <code>request: Request</code></strong>, so slowapi can read the IP.</li>
+<li>With several workers or servers, store the counters in <strong>Redis</strong> (<code>Limiter(..., storage_uri="redis://localhost:6379")</code>), or each worker counts separately.</li>
+<li>Many teams also rate limit at the edge: Nginx, Cloudflare, or an API gateway.</li>
+</ul>
+<h2 id="production-extras--3-caching-with-redis">3. Caching with Redis</h2>
+<p><strong>Redis</strong> is an in-memory key-value store: extremely fast, used for caches, rate-limit counters, sessions and task queues.</p>
+<p>Cache data that's <strong>read often, changes rarely, and is slow to compute</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">redis.asyncio</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">redis</span>
+
+<span class="n">r</span> <span class="o">=</span> <span class="n">redis</span><span class="o">.</span><span class="n">from_url</span><span class="p">(</span><span class="s2">"redis://localhost:6379"</span><span class="p">,</span> <span class="n">decode_responses</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/stats/leaderboard"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">leaderboard</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="n">cached</span> <span class="o">=</span> <span class="k">await</span> <span class="n">r</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"leaderboard"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">cached</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>                       <span class="c1"># fast path</span>
+
+    <span class="n">data</span> <span class="o">=</span> <span class="n">compute_leaderboard</span><span class="p">(</span><span class="n">db</span><span class="p">)</span>                      <span class="c1"># slow query</span>
+    <span class="k">await</span> <span class="n">r</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="s2">"leaderboard"</span><span class="p">,</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">data</span><span class="p">),</span> <span class="n">ex</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span> <span class="c1"># keep for 60 seconds</span>
+    <span class="k">return</span> <span class="n">data</span>
+</code></pre></div>
+
+<p>This is the <strong>cache-aside</strong> pattern: check the cache → if missing, compute → store with an expiry.</p>
+<div class="box warn">
+<p class="box-t">The hard part: stale data</p>
+<p>"There are only two hard things in computer science: cache invalidation and naming things." When data changes, the cache still holds the old version until it expires. Either keep the expiry short, or <strong>delete the key</strong> when the data changes (<code>await r.delete("leaderboard")</code> in the update endpoint). Never cache per-user private data under a shared key.</p>
+</div>
+<p>For HTTP-level caching, set <code>Cache-Control</code> headers (see the headers station) so browsers and CDNs cache public responses for you.</p>
+<h2 id="production-extras--4-websockets-live-two-way-connections">4. WebSockets: live, two-way connections</h2>
+<p>HTTP is request → response, then done. A <strong>WebSocket</strong> stays open, and <strong>both sides can send messages any time</strong>. Use it for chat, live notifications, multiplayer games, live dashboards.</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">WebSocketDisconnect</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ConnectionManager</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">WebSocket</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">connect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ws</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="k">await</span> <span class="n">ws</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ws</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">disconnect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ws</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">ws</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">broadcast</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">ws</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">ws</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+
+
+<span class="n">manager</span> <span class="o">=</span> <span class="n">ConnectionManager</span><span class="p">()</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws/chat"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">chat</span><span class="p">(</span><span class="n">ws</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">ws</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">text</span> <span class="o">=</span> <span class="k">await</span> <span class="n">ws</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+            <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">broadcast</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">WebSocketDisconnect</span><span class="p">:</span>
+        <span class="n">manager</span><span class="o">.</span><span class="n">disconnect</span><span class="p">(</span><span class="n">ws</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Browser side:</p>
+<div class="hl"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">ws</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">WebSocket</span><span class="p">(</span><span class="s2">"ws://localhost:8000/ws/chat"</span><span class="p">);</span>
+<span class="nx">ws</span><span class="p">.</span><span class="nx">onmessage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="s2">"got"</span><span class="p">,</span><span class="w"> </span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">);</span>
+<span class="nx">ws</span><span class="p">.</span><span class="nx">onopen</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">ws</span><span class="p">.</span><span class="nx">send</span><span class="p">(</span><span class="s2">"hello everyone"</span><span class="p">);</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>@app.websocket</code></strong>, not <code>@app.get</code>.</li>
+<li><strong>Auth</strong>: browsers can't set an <code>Authorization</code> header on WebSockets, so send the token as a query parameter (<code>?token=...</code>) or rely on the cookie, and check it before <code>accept()</code>.</li>
+<li>This manager keeps connections <strong>in memory</strong>, so it only works with one worker. With several, broadcast through <strong>Redis pub/sub</strong>.</li>
+<li>Only need server → client updates? <strong>Server-Sent Events</strong> (a <code>StreamingResponse</code>) are simpler.</li>
+</ul>
+<h2 id="production-extras--5-docker-and-workers">5. Docker and workers</h2>
+<p>A <code>Dockerfile</code> makes your app run the same everywhere:</p>
+<div class="hl"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.12-slim</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span>
+<span class="k">COPY</span><span class="w"> </span>requirements.txt<span class="w"> </span>.
+<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>-r<span class="w"> </span>requirements.txt
+<span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>.
+<span class="k">EXPOSE</span><span class="w"> </span><span class="s">8000</span>
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"uvicorn"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app.main:app"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--host"</span><span class="p">,</span><span class="w"> </span><span class="s2">"0.0.0.0"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"8000"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--workers"</span><span class="p">,</span><span class="w"> </span><span class="s2">"2"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--proxy-headers"</span><span class="p">]</span>
+</code></pre></div>
+
+<p>And a <code>docker-compose.yml</code> to run the API with Postgres and Redis in one command:</p>
+<div class="hl"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">api</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">build</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">.</span>
+<span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"8000:8000"</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">env_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">.env</span>
+<span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">db</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">redis</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">db</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">postgres:16</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">POSTGRES_PASSWORD</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">postgres</span>
+<span class="w">      </span><span class="nt">POSTGRES_DB</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">todos</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">pgdata</span><span class="p p-Indicator">:</span><span class="nv">/var/lib/postgresql/data</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">redis</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">redis:7</span>
+<span class="nt">volumes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">pgdata</span><span class="p">:</span>
+</code></pre></div>
+
+<p><code>docker compose up --build</code>, and the whole stack runs. Inside Compose, the database URL uses the <strong>service name</strong> as host: <code>postgresql://postgres:postgres@db/todos</code>.</p>
+<p><strong>Workers.</strong> One Uvicorn process uses one CPU core. <code>--workers 4</code> starts 4 processes so you use 4 cores. A common rule is about <strong>2 × CPU cores</strong>. Remember that workers <strong>don't share memory</strong>: in-memory caches, rate limits and WebSocket lists must move to Redis.</p>
+<h2 id="production-extras--6-health-checks">6. Health checks</h2>
+<p>Hosting platforms and load balancers ping a URL to see if your app is alive:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">text</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/health"</span><span class="p">,</span> <span class="n">include_in_schema</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">health</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="n">db</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">))</span>     <span class="c1"># also checks the database is reachable</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"ok"</span><span class="p">}</span>
+</code></pre></div>
+
+<p>Point Render's (or Kubernetes') health check at <code>/health</code>. If it fails, the platform restarts the app or stops sending it traffic.</p>
+<h2 id="production-extras--7-production-security-checklist">7. Production security checklist</h2>
+<p>Go through this before calling a project "production-ready":</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Secrets out of code</td>
+<td><code>pydantic-settings</code> + environment variables</td>
+</tr>
+<tr>
+<td>HTTPS only</td>
+<td>your host / proxy; <code>secure=True</code> cookies</td>
+</tr>
+<tr>
+<td>CORS lists real origins</td>
+<td>no <code>"*"</code> with credentials</td>
+</tr>
+<tr>
+<td>Passwords hashed with bcrypt/argon2</td>
+<td>done in the course</td>
+</tr>
+<tr>
+<td>Short-lived access tokens</td>
+<td>15–30 min, plus refresh tokens</td>
+</tr>
+<tr>
+<td>Output models hide sensitive fields</td>
+<td><code>response_model=UserOut</code></td>
+</tr>
+<tr>
+<td>Rate limit login and sign-up</td>
+<td><code>slowapi</code> or the edge</td>
+</tr>
+<tr>
+<td>Input limits</td>
+<td><code>max_length</code>, <code>le=100</code> on page size, upload size limits</td>
+</tr>
+<tr>
+<td>No tracebacks to clients</td>
+<td>a 500 exception handler</td>
+</tr>
+<tr>
+<td>SQL injection safe</td>
+<td>use the ORM or bound parameters; never f-string user input into SQL</td>
+</tr>
+<tr>
+<td>Dependencies up to date</td>
+<td><code>pip list --outdated</code>, Dependabot on GitHub</td>
+</tr>
+<tr>
+<td>Migrations, not <code>create_all</code>, in production</td>
+<td>Alembic</td>
+</tr>
+<tr>
+<td>Logs and errors monitored</td>
+<td>logging + a tool like Sentry</td>
+</tr>
+</tbody>
+</table>
+<div class="box tip">
+<p class="box-t">Sentry in two lines</p>
+<p><code>pip install "sentry-sdk[fastapi]"</code>, then <code>sentry_sdk.init(dsn=settings.sentry_dsn)</code> at startup. Every unhandled error is emailed to you with the full traceback and request details. It has a free tier.</p>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">Why limit <code>size</code> with <code>le=100</code> on a list endpoint?</p><div class="opts">
+<button class="opt" type="button" data-i="0">FastAPI can't return more than 100 items</button>
+<button class="opt" type="button" data-i="1">So nobody can request a huge page that slows the server and database</button>
+<button class="opt" type="button" data-i="2">To make the response JSON valid</button>
+</div><p class="exp" hidden>Unbounded page sizes are an easy way to overload your API.</p></div>
+<div class="q" data-correct="1"><p class="qt">Your login endpoint has <code>@limiter.limit("5/minute")</code> and runs with 4 Uvicorn workers using in-memory storage. What's the problem?</p><div class="opts">
+<button class="opt" type="button" data-i="0">slowapi doesn't support login endpoints</button>
+<button class="opt" type="button" data-i="1">Each worker counts separately, so the real limit is about 20 per minute; use Redis storage</button>
+<button class="opt" type="button" data-i="2">The limit applies to all users together</button>
+</div><p class="exp" hidden>Workers don't share memory. Shared counters need Redis.</p></div>
+<div class="q" data-correct="1"><p class="qt">When is a Redis cache a good idea?</p><div class="opts">
+<button class="opt" type="button" data-i="0">For data that changes on every request</button>
+<button class="opt" type="button" data-i="1">For data that's read often, changes rarely, and is slow to compute</button>
+<button class="opt" type="button" data-i="2">For storing passwords</button>
+</div><p class="exp" hidden>Caching fast-changing or private data causes stale or leaked results.</p></div>
+<div class="q" data-correct="1"><p class="qt">A chat feature needs the server to push messages to many browsers instantly. What fits best?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Polling GET every 30 seconds</button>
+<button class="opt" type="button" data-i="1">WebSockets</button>
+<button class="opt" type="button" data-i="2">BackgroundTasks</button>
+</div><p class="exp" hidden>WebSockets keep a two-way connection open, so the server can send any time.</p></div>
+<div class="q" data-correct="1"><p class="qt">You run <code>--workers 4</code>. Which of these breaks?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Database queries</button>
+<button class="opt" type="button" data-i="1">A Python list holding all open WebSocket connections</button>
+<button class="opt" type="button" data-i="2">Password hashing</button>
+</div><p class="exp" hidden>Each worker is a separate process with its own memory. Shared state must live in Redis or the database.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Paginate every list (<code>page</code>/<code>size</code> with a max, or a cursor), and whitelist sort fields.</li>
+<li>Rate limit login with <code>slowapi</code> (Redis storage when you have several workers).</li>
+<li>Cache with Redis using cache-aside plus an expiry; delete keys when data changes.</li>
+<li>WebSockets for live two-way updates; auth via query token or cookie.</li>
+<li>Docker + Compose for the stack, <code>--workers</code> for cores, <code>/health</code> for the platform, and the security checklist before launch.</li>
+</ul>
+</div>

@@ -1,0 +1,247 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>Moving <code>SECRET_KEY</code> and the database URL out of code with <strong>pydantic-settings</strong> and a <code>.env</code> file</li>
+<li>Proper <strong>logging</strong> instead of <code>print</code></li>
+<li>A <strong>project layout</strong> that scales past the course's Todo app</li>
+<li><strong>API versioning</strong> with <code>/api/v1</code></li>
+<li>Making <code>/docs</code> look professional: tags, descriptions, examples, and hiding it in production</li>
+</ul>
+</div>
+<p>The course hard-codes <code>SECRET_KEY</code> in <code>auth.py</code> and the database URL in <code>database.py</code>. That's fine for learning, but it's the first thing a reviewer notices in a portfolio repo. This station shows how real projects are organised.</p>
+<h2 id="settings-structure--1-settings-with-pydantic-settings">1. Settings with pydantic-settings</h2>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>pydantic-settings
+</code></pre></div>
+
+<p><code>app/core/config.py</code>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseSettings</span><span class="p">,</span> <span class="n">SettingsConfigDict</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">BaseSettings</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">SettingsConfigDict</span><span class="p">(</span><span class="n">env_file</span><span class="o">=</span><span class="s2">".env"</span><span class="p">,</span> <span class="n">extra</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">)</span>
+
+    <span class="n">app_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Todo API"</span>
+    <span class="n">environment</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"development"</span>        <span class="c1"># development / production</span>
+    <span class="n">database_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"sqlite:///./todosapp.db"</span>
+    <span class="n">secret_key</span><span class="p">:</span> <span class="nb">str</span>                          <span class="c1"># required: no default</span>
+    <span class="n">algorithm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"HS256"</span>
+    <span class="n">access_token_expire_minutes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span>
+    <span class="n">cors_origins</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"http://localhost:5173"</span><span class="p">]</span>
+
+
+<span class="nd">@lru_cache</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_settings</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Settings</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">Settings</span><span class="p">()</span>
+</code></pre></div>
+
+<p><code>.env</code> (in the project root, <strong>never committed</strong>):</p>
+<div class="hl"><pre><span></span><code><span class="nv">SECRET_KEY</span><span class="o">=</span>8f3c1d2a9b7e4f60a1c2d3e4f5a6b7c8
+<span class="nv">DATABASE_URL</span><span class="o">=</span>postgresql://postgres:pass@localhost/TodoApplicationDatabase
+<span class="nv">ENVIRONMENT</span><span class="o">=</span>development
+<span class="nv">CORS_ORIGINS</span><span class="o">=[</span><span class="s2">"http://localhost:5173"</span><span class="o">]</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>BaseSettings</code></strong> is a Pydantic model that fills its fields from <strong>environment variables</strong> (and the <code>.env</code> file). Names match case-insensitively: <code>SECRET_KEY</code> fills <code>secret_key</code>.</li>
+<li>It <strong>validates types</strong>: <code>ACCESS_TOKEN_EXPIRE_MINUTES=abc</code> fails at startup, not in the middle of a request.</li>
+<li><strong><code>secret_key: str</code></strong> with no default means the app <strong>refuses to start</strong> if it's missing. That's good: better than silently running with a weak key.</li>
+<li><strong><code>@lru_cache</code></strong> builds the settings once and reuses them.</li>
+</ul>
+<p>Using it:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">app.core.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_settings</span>
+<span class="n">settings</span> <span class="o">=</span> <span class="n">get_settings</span><span class="p">()</span>
+
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">database_url</span><span class="p">)</span>
+<span class="n">jwt</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">payload</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">secret_key</span><span class="p">,</span> <span class="n">algorithm</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">algorithm</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Add to <code>.gitignore</code>:</p>
+<div class="hl"><pre><span></span><code>.env
+*.db
+__pycache__/
+fastapienv/
+</code></pre></div>
+
+<p>And commit a <strong><code>.env.example</code></strong> with fake values, so others know which variables to set.</p>
+<div class="box warn">
+<p class="box-t">Already pushed a secret?</p>
+<p>Removing it in a new commit isn't enough: it's still in the Git history, and bots scan GitHub for keys within minutes. <strong>Rotate it</strong> (make a new <code>SECRET_KEY</code> / new database password), then remove it from the code.</p>
+</div>
+<p>Generate a strong key with: <code>python -c "import secrets; print(secrets.token_hex(32))"</code>.</p>
+<p>In tests, override settings just like <code>get_db</code>: <code>app.dependency_overrides[get_settings] = lambda: Settings(secret_key="test", database_url="sqlite:///./test.db")</code>, if you take settings through <code>Depends(get_settings)</code>.</p>
+<h2 id="settings-structure--2-logging-instead-of-print">2. Logging instead of print</h2>
+<p><code>print</code> has no time, no level, and you can't turn it off in production. Python's <code>logging</code> module fixes all of that:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># app/core/logging.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">setup_logging</span><span class="p">(</span><span class="n">level</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"INFO"</span><span class="p">):</span>
+    <span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span>
+        <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">,</span>
+        <span class="nb">format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(asctime)s</span><span class="s2"> </span><span class="si">%(levelname)s</span><span class="s2"> </span><span class="si">%(name)s</span><span class="s2">: </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="c1"># in any module</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+<span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"Token payload: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">payload</span><span class="p">)</span>          <span class="c1"># only when debugging</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"User </span><span class="si">%s</span><span class="s2"> logged in"</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">username</span><span class="p">)</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Failed login for </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">username</span><span class="p">)</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">"Payment API returned </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span><span class="p">)</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">exception</span><span class="p">(</span><span class="s2">"Unexpected error"</span><span class="p">)</span>                 <span class="c1"># inside except: adds the traceback</span>
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Use for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DEBUG</code></td>
+<td>details while developing</td>
+</tr>
+<tr>
+<td><code>INFO</code></td>
+<td>normal events: startup, login, order placed</td>
+</tr>
+<tr>
+<td><code>WARNING</code></td>
+<td>something odd but handled: failed login, retry</td>
+</tr>
+<tr>
+<td><code>ERROR</code></td>
+<td>something failed</td>
+</tr>
+</tbody>
+</table>
+<div class="box tip">
+<p class="box-t">Logging rules people get wrong</p>
+<ul>
+<li><strong>Never log passwords, tokens or full card numbers.</strong></li>
+<li>Use <code>logger.info("User %s", name)</code>, not an f-string: the message is only built if that level is on.</li>
+<li>In production, many teams log <strong>JSON</strong> (one object per line) so tools like Grafana Loki, Datadog or CloudWatch can search by field. Libraries: <code>structlog</code>, <code>python-json-logger</code>.</li>
+</ul>
+</div>
+<h2 id="settings-structure--3-a-layout-that-scales">3. A layout that scales</h2>
+<p>The course's Todo app is flat (<code>main.py</code>, <code>models.py</code>, <code>routers/</code>). That's perfect for its size. Bigger apps usually look like this:</p>
+<div class="hl"><pre><span></span><code>todo-api/
+├── app/
+│   ├── main.py              # create app, add middleware, include routers
+│   ├── core/
+│   │   ├── config.py        # Settings
+│   │   ├── security.py      # hashing, create/verify JWT
+│   │   └── logging.py
+│   ├── db/
+│   │   ├── session.py       # engine, SessionLocal, get_db
+│   │   └── base.py          # Base
+│   ├── models/              # SQLAlchemy tables
+│   │   ├── user.py
+│   │   └── todo.py
+│   ├── schemas/             # Pydantic models (UserCreate, UserOut, TodoOut ...)
+│   │   ├── user.py
+│   │   └── todo.py
+│   ├── api/
+│   │   ├── deps.py          # db_dependency, user_dependency, admin_dependency
+│   │   └── v1/
+│   │       ├── auth.py
+│   │       ├── todos.py
+│   │       └── users.py
+│   └── services/            # business logic, no FastAPI imports
+│       └── todo_service.py
+├── alembic/
+├── tests/
+├── .env.example
+├── Dockerfile
+└── requirements.txt
+</code></pre></div>
+
+<p>The important ideas:</p>
+<ul>
+<li><strong><code>models/</code> vs <code>schemas/</code></strong>: database tables and API shapes are different things, kept apart.</li>
+<li><strong>Routers stay thin</strong>: read the request, call a service, return the result.</li>
+<li><strong><code>services/</code></strong> holds the real logic ("a user can't have more than 100 open todos"). It doesn't import FastAPI, so it's easy to unit test and reuse from a CLI or a worker.</li>
+</ul>
+<div class="box analogy">
+<p class="box-t">Think of it like a restaurant</p>
+<p>The <strong>router</strong> is the waiter: takes the order, brings the plate. The <strong>service</strong> is the kitchen: does the actual cooking. The <strong>models</strong> are the pantry. A waiter who also cooks works in a tiny café, but not in a 200-seat restaurant.</p>
+</div>
+<h2 id="settings-structure--4-api-versioning">4. API versioning</h2>
+<p>Once a mobile app is using your API, you can't change response shapes freely: old app versions would break. Put a version in the URL:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># app/main.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.api.v1</span><span class="w"> </span><span class="kn">import</span> <span class="n">auth</span><span class="p">,</span> <span class="n">todos</span><span class="p">,</span> <span class="n">users</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">auth</span><span class="o">.</span><span class="n">router</span><span class="p">,</span>  <span class="n">prefix</span><span class="o">=</span><span class="s2">"/api/v1"</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">todos</span><span class="o">.</span><span class="n">router</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"/api/v1"</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">router</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"/api/v1"</span><span class="p">)</span>
+</code></pre></div>
+
+<p>URLs become <code>/api/v1/todos/...</code>. A breaking change later goes into <code>/api/v2</code> while v1 keeps working for a while.</p>
+<h2 id="settings-structure--5-professional-docs">5. Professional /docs</h2>
+<div class="hl"><pre><span></span><code><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span>
+    <span class="n">title</span><span class="o">=</span><span class="s2">"Todo API"</span><span class="p">,</span>
+    <span class="n">version</span><span class="o">=</span><span class="s2">"1.0.0"</span><span class="p">,</span>
+    <span class="n">description</span><span class="o">=</span><span class="s2">"Manage personal todos. Log in at `/api/v1/auth/token`."</span><span class="p">,</span>
+    <span class="n">docs_url</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">settings</span><span class="o">.</span><span class="n">environment</span> <span class="o">==</span> <span class="s2">"production"</span> <span class="k">else</span> <span class="s2">"/docs"</span><span class="p">,</span>
+    <span class="n">redoc_url</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/todo"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">201</span><span class="p">,</span> <span class="n">summary</span><span class="o">=</span><span class="s2">"Create a todo"</span><span class="p">,</span>
+             <span class="n">response_description</span><span class="o">=</span><span class="s2">"The created todo"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_todo</span><span class="p">(</span><span class="o">...</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Create a todo for the logged-in user.</span>
+
+<span class="sd">    - **priority**: 1 (low) to 5 (high)</span>
+<span class="sd">    """</span>
+</code></pre></div>
+
+<ul>
+<li><code>title</code>, <code>version</code>, <code>description</code> show at the top of <code>/docs</code>.</li>
+<li>The <strong>docstring</strong> becomes the endpoint's description (Markdown works).</li>
+<li><code>tags=[...]</code> on routers group endpoints, as in the course.</li>
+<li><code>docs_url=None</code> hides the docs in production if the API is private. For public APIs, keep them on: they're a feature.</li>
+<li><code>deprecated=True</code> on a route shows it crossed out.</li>
+</ul>
+<p>The OpenAPI schema at <code>/openapi.json</code> can also <strong>generate a typed client</strong> for your React app (tools like <code>openapi-typescript</code> or <code>orval</code>), so frontend and backend never disagree about field names.</p>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">What happens if <code>secret_key: str</code> has no default and SECRET_KEY isn't set?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It becomes an empty string</button>
+<button class="opt" type="button" data-i="1">The app fails to start with a validation error</button>
+<button class="opt" type="button" data-i="2">FastAPI generates a random key</button>
+</div><p class="exp" hidden>A missing required setting is caught at startup, which is much safer than running with a weak or empty key.</p></div>
+<div class="q" data-correct="1"><p class="qt">Which file should be committed to Git?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>.env</code></button>
+<button class="opt" type="button" data-i="1"><code>.env.example</code> with fake values</button>
+<button class="opt" type="button" data-i="2">Both</button>
+</div><p class="exp" hidden><code>.env</code> holds real secrets. <code>.env.example</code> documents which variables are needed.</p></div>
+<div class="q" data-correct="1"><p class="qt">You accidentally pushed your real SECRET_KEY. What's the right fix?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Delete the line and push again</button>
+<button class="opt" type="button" data-i="1">Generate a new key (rotate it), then remove it from the code</button>
+<button class="opt" type="button" data-i="2">Make the repo private</button>
+</div><p class="exp" hidden>The old key stays in history and may already be copied. Rotating makes the leaked one useless.</p></div>
+<div class="q" data-correct="1"><p class="qt">In a layered project, where does "a user can't have more than 100 open todos" belong?</p><div class="opts">
+<button class="opt" type="button" data-i="0">In the SQLAlchemy model</button>
+<button class="opt" type="button" data-i="1">In a service function</button>
+<button class="opt" type="button" data-i="2">In main.py</button>
+</div><p class="exp" hidden>Business rules live in services so routers stay thin and the logic is testable on its own.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why put <code>/api/v1</code> in your URLs?</p><div class="opts">
+<button class="opt" type="button" data-i="0">It makes requests faster</button>
+<button class="opt" type="button" data-i="1">So you can release breaking changes as v2 without breaking existing clients</button>
+<button class="opt" type="button" data-i="2">FastAPI requires it</button>
+</div><p class="exp" hidden>Versioning lets old mobile apps keep working while new clients move on.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Secrets and URLs go in environment variables, read with <code>pydantic-settings</code>. <code>.env</code> is git-ignored; <code>.env.example</code> is committed.</li>
+<li>A leaked secret must be <strong>rotated</strong>, not just deleted.</li>
+<li><code>logging</code> with levels, never <code>print</code>; never log passwords or tokens.</li>
+<li>Separate <code>models/</code>, <code>schemas/</code>, <code>api/</code>, <code>services/</code>, <code>core/</code> once the app grows. Version with <code>/api/v1</code>.</li>
+</ul>
+</div>

@@ -1,0 +1,381 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What <strong>headers</strong> are, and the ones you'll see in every real API</li>
+<li>Reading headers with <code>Header()</code>, and why <code>user_agent</code> becomes <code>User-Agent</code></li>
+<li>Setting response headers with the <code>Response</code> object</li>
+<li>What <strong>cookies</strong> are, and reading them with <code>Cookie()</code></li>
+<li><code>set_cookie</code> and <code>delete_cookie</code>, and what <code>httponly</code>, <code>secure</code>, <code>samesite</code> and <code>max_age</code> really do</li>
+<li>Logging in with an <strong>HttpOnly cookie</strong> instead of <code>localStorage</code>, and the CSRF question it raises</li>
+<li>The <code>Request</code> object: when you need the raw request</li>
+</ul>
+</div>
+<p>The course touches headers (the <code>Authorization: Bearer</code> header) and cookies (Project 5 keeps the JWT in one), but never explains them properly. Interviewers ask about both all the time, so this station fills the gap.</p>
+<h2 id="headers-cookies--1-what-headers-are">1. What headers are</h2>
+<p>Every HTTP request and response has three parts: the <strong>first line</strong> (method + path, or the status code), the <strong>headers</strong>, and the <strong>body</strong>. Headers are <code>Name: value</code> lines that carry information <em>about</em> the request, not the data itself.</p>
+<div class="hl"><pre><span></span><code><span class="nf">POST</span> <span class="nn">/todos/todo</span> <span class="kr">HTTP</span><span class="o">/</span><span class="m">1.1</span>
+<span class="na">Host</span><span class="o">:</span> <span class="l">api.example.com</span>
+<span class="na">Content-Type</span><span class="o">:</span> <span class="l">application/json</span>
+<span class="na">Authorization</span><span class="o">:</span> <span class="l">Bearer eyJhbGciOi...</span>
+<span class="na">User-Agent</span><span class="o">:</span> <span class="l">Mozilla/5.0 ...</span>
+<span class="na">Accept</span><span class="o">:</span> <span class="l">application/json</span>
+
+<span class="p">{</span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Buy milk"</span><span class="p">,</span><span class="w"> </span><span class="nt">"priority"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span>
+</code></pre></div>
+
+<div class="box analogy">
+<p class="box-t">Think of it like a courier parcel</p>
+<p>The <strong>body</strong> is what's inside the box. The <strong>headers</strong> are the label on the outside: who it's for, what's inside ("fragile", "documents"), who sent it, and tracking details. The delivery person reads the label without opening the box.</p>
+</div>
+<table>
+<thead>
+<tr>
+<th>Header</th>
+<th>Direction</th>
+<th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Content-Type</code></td>
+<td>both</td>
+<td>The format of the body: <code>application/json</code>, <code>application/x-www-form-urlencoded</code>, <code>multipart/form-data</code></td>
+</tr>
+<tr>
+<td><code>Authorization</code></td>
+<td>request</td>
+<td>Who you are: <code>Bearer &lt;token&gt;</code></td>
+</tr>
+<tr>
+<td><code>Accept</code></td>
+<td>request</td>
+<td>What format the client wants back</td>
+</tr>
+<tr>
+<td><code>User-Agent</code></td>
+<td>request</td>
+<td>Which browser or program sent it</td>
+</tr>
+<tr>
+<td><code>Cookie</code></td>
+<td>request</td>
+<td>Cookies the browser is sending back</td>
+</tr>
+<tr>
+<td><code>Set-Cookie</code></td>
+<td>response</td>
+<td>"Please store this cookie"</td>
+</tr>
+<tr>
+<td><code>Cache-Control</code></td>
+<td>response</td>
+<td>Whether and how long it can be cached</td>
+</tr>
+<tr>
+<td><code>Location</code></td>
+<td>response</td>
+<td>Where to go next (with a 3xx redirect or a 201)</td>
+</tr>
+<tr>
+<td><code>X-Request-ID</code></td>
+<td>both</td>
+<td>A custom id to trace one request through the logs</td>
+</tr>
+</tbody>
+</table>
+<p>Header names are <strong>case-insensitive</strong>: <code>content-type</code> and <code>Content-Type</code> are the same header.</p>
+<h2 id="headers-cookies--2-reading-a-header-with-header">2. Reading a header with Header()</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Header</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/whoami"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">whoami</span><span class="p">(</span>
+    <span class="n">user_agent</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Header</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">x_request_id</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Header</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"user_agent"</span><span class="p">:</span> <span class="n">user_agent</span><span class="p">,</span> <span class="s2">"request_id"</span><span class="p">:</span> <span class="n">x_request_id</span><span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>Header()</code></strong> tells FastAPI: "get this from the headers, not from the query string". Without it, <code>user_agent</code> would be treated as a query parameter.</li>
+<li>Python names can't contain <code>-</code>, so FastAPI <strong>converts underscores to hyphens</strong>: <code>user_agent</code> reads <code>User-Agent</code>, <code>x_request_id</code> reads <code>X-Request-ID</code>.</li>
+<li><code>= None</code> makes it optional. Leave the default out and a missing header gives a <strong>422</strong>.</li>
+</ul>
+<p>Header values are always text, but FastAPI still converts and validates them like query parameters: <code>x_page_size: Annotated[int, Header()]</code> turns <code>"20"</code> into <code>20</code>, and <code>"abc"</code> into a 422.</p>
+<div class="box tip">
+<p class="box-t">A header that appears more than once</p>
+<p>Some headers can be sent several times (<code>X-Token: a</code> and <code>X-Token: b</code>). Declare it as a list to get all of them: <code>x_token: Annotated[list[str] | None, Header()] = None</code>.</p>
+</div>
+<div class="box warn">
+<p class="box-t">You&#x27;ll rarely read Authorization by hand</p>
+<p>In the course, <code>OAuth2PasswordBearer</code> reads <code>Authorization: Bearer ...</code> for you and hands <code>get_current_user</code> just the token. Use <code>Header()</code> for your own custom headers, like an API key (<code>X-API-Key</code>) or a request id.</p>
+</div>
+<h3>Example: a simple API-key check</h3>
+<p>A common real-world pattern for server-to-server APIs:</p>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">status</span>
+
+<span class="n">API_KEY</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"API_KEY"</span><span class="p">)</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">verify_api_key</span><span class="p">(</span><span class="n">x_api_key</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Header</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">x_api_key</span> <span class="o">!=</span> <span class="n">API_KEY</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_401_UNAUTHORIZED</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid API key"</span><span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/internal/stats"</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">verify_api_key</span><span class="p">)])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stats</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"todos"</span><span class="p">:</span> <span class="mi">1234</span><span class="p">}</span>
+</code></pre></div>
+
+<p><strong><code>dependencies=[Depends(...)]</code></strong> runs the check but doesn't pass anything into the function. Use it when you only need the check, not its return value.</p>
+<h2 id="headers-cookies--3-setting-response-headers">3. Setting response headers</h2>
+<p>Ask for the <strong><code>Response</code></strong> object as a parameter, and change it:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Response</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_books</span><span class="p">(</span><span class="n">response</span><span class="p">:</span> <span class="n">Response</span><span class="p">):</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Total-Count"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">BOOKS</span><span class="p">))</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"Cache-Control"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"public, max-age=60"</span>
+    <span class="k">return</span> <span class="n">BOOKS</span>
+</code></pre></div>
+
+<ul>
+<li>FastAPI gives you a temporary <code>Response</code>, you add headers to it, and it <strong>merges</strong> them into the real response. You still <code>return</code> your data as usual.</li>
+<li>Header values must be <strong>strings</strong>: <code>str(len(BOOKS))</code>, not <code>len(BOOKS)</code>.</li>
+</ul>
+<p>Or build the whole response yourself:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONResponse</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/legacy"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">legacy</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"moved"</span><span class="p">},</span> <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"Deprecation"</span><span class="p">:</span> <span class="s2">"true"</span><span class="p">})</span>
+</code></pre></div>
+
+<div class="box warn">
+<p class="box-t">Custom headers and the browser</p>
+<p>If a React app on another domain calls your API, the browser <strong>hides</strong> custom response headers like <code>X-Total-Count</code> from JavaScript unless the server lists them in CORS <code>expose_headers</code>. The middleware station shows how.</p>
+</div>
+<h2 id="headers-cookies--4-what-cookies-are">4. What cookies are</h2>
+<p>A <strong>cookie</strong> is a small piece of text the <strong>server asks the browser to store</strong>. After that, the browser <strong>sends it back automatically</strong> with every request to the same site.</p>
+<ol>
+<li>The server responds with a header: <code>Set-Cookie: session=abc123; HttpOnly; Secure; Path=/</code></li>
+<li>The browser saves it.</li>
+<li>Every later request to that site carries: <code>Cookie: session=abc123</code></li>
+</ol>
+<div class="box analogy">
+<p class="box-t">Think of it like a cloakroom token</p>
+<p>You hand over your bag and get a token (<code>Set-Cookie</code>). Each time you come back, you show the token (<code>Cookie</code>), and they know which bag is yours. You don't have to explain who you are again.</p>
+</div>
+<p>That <em>automatic sending</em> is the whole point, and also the main security risk (see CSRF below).</p>
+<h2 id="headers-cookies--5-reading-a-cookie-with-cookie">5. Reading a cookie with Cookie()</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cookie</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/me"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">me</span><span class="p">(</span><span class="n">access_token</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Cookie</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">access_token</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Not logged in"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"token_starts_with"</span><span class="p">:</span> <span class="n">access_token</span><span class="p">[:</span><span class="mi">10</span><span class="p">]}</span>
+</code></pre></div>
+
+<p>It works just like <code>Header()</code> and <code>Query()</code>. Unlike headers, <strong>underscores are not converted</strong>: <code>access_token</code> reads the cookie named exactly <code>access_token</code>.</p>
+<p>In Project 5 the course uses <strong><code>request.cookies.get('access_token')</code></strong> instead. Both work. <code>Cookie()</code> is clearer and shows up in <code>/docs</code>; <code>request.cookies</code> is handy when you already have the <code>Request</code> object.</p>
+<h2 id="headers-cookies--6-setting-and-deleting-cookies">6. Setting and deleting cookies</h2>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/login"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login</span><span class="p">(</span><span class="n">response</span><span class="p">:</span> <span class="n">Response</span><span class="p">):</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="s2">"eyJhbGciOi..."</span>   <span class="c1"># really: create_access_token(...)</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">set_cookie</span><span class="p">(</span>
+        <span class="n">key</span><span class="o">=</span><span class="s2">"access_token"</span><span class="p">,</span>
+        <span class="n">value</span><span class="o">=</span><span class="n">token</span><span class="p">,</span>
+        <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>       <span class="c1"># JavaScript can't read it</span>
+        <span class="n">secure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>         <span class="c1"># only sent over HTTPS</span>
+        <span class="n">samesite</span><span class="o">=</span><span class="s2">"lax"</span><span class="p">,</span>      <span class="c1"># not sent on most cross-site requests</span>
+        <span class="n">max_age</span><span class="o">=</span><span class="mi">60</span> <span class="o">*</span> <span class="mi">20</span><span class="p">,</span>     <span class="c1"># seconds until it expires (20 minutes)</span>
+        <span class="n">path</span><span class="o">=</span><span class="s2">"/"</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"logged in"</span><span class="p">}</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/logout"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">logout</span><span class="p">(</span><span class="n">response</span><span class="p">:</span> <span class="n">Response</span><span class="p">):</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">delete_cookie</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="s2">"access_token"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"logged out"</span><span class="p">}</span>
+</code></pre></div>
+
+<p>Every option matters, and interviewers love asking about them:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>What it does</th>
+<th>Why you want it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>httponly=True</code></strong></td>
+<td><code>document.cookie</code> in JavaScript can't see it</td>
+<td>If an attacker injects a script (XSS), they still can't steal the token</td>
+</tr>
+<tr>
+<td><strong><code>secure=True</code></strong></td>
+<td>Only sent over <code>https://</code></td>
+<td>Nobody on the café Wi-Fi can sniff it. (Browsers allow it on <code>http://localhost</code> for development.)</td>
+</tr>
+<tr>
+<td><strong><code>samesite="lax"</code></strong></td>
+<td>Not sent when <em>another</em> site sends a POST/fetch to you; still sent when the user clicks a link to you</td>
+<td>Blocks most <strong>CSRF</strong> attacks</td>
+</tr>
+<tr>
+<td><code>samesite="strict"</code></td>
+<td>Never sent from another site, even on a link</td>
+<td>Safest, but users arrive "logged out" from links</td>
+</tr>
+<tr>
+<td><code>samesite="none"</code></td>
+<td>Always sent (needs <code>secure=True</code>)</td>
+<td>Only when your frontend and API are on different sites</td>
+</tr>
+<tr>
+<td><strong><code>max_age</code></strong> / <code>expires</code></td>
+<td>When the browser throws it away</td>
+<td>Without it, it's a <em>session cookie</em> that dies when the browser closes</td>
+</tr>
+<tr>
+<td><code>path</code> / <code>domain</code></td>
+<td>Which URLs get the cookie</td>
+<td><code>domain=".example.com"</code> shares it with subdomains</td>
+</tr>
+</tbody>
+</table>
+<div class="box broke">
+<p class="box-t">Logout didn&#x27;t work: the cookie came back</p>
+<p><code>delete_cookie</code> works by sending the same cookie with an expiry date in the past. If you set the cookie with <code>path="/"</code> or a <code>domain</code>, you must delete it with the <strong>same</strong> <code>path</code> and <code>domain</code>, or the browser treats it as a different cookie and keeps the old one.</p>
+</div>
+<h2 id="headers-cookies--7-jwt-in-an-httponly-cookie-the-job-ready-login">7. JWT in an HttpOnly cookie: the job-ready login</h2>
+<p>The course's Project 5 has JavaScript store the token in a normal cookie. A stronger setup lets the <strong>server</strong> set it as <strong>HttpOnly</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/token"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login_for_access_token</span><span class="p">(</span>
+    <span class="n">form_data</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">OAuth2PasswordRequestForm</span><span class="p">,</span> <span class="n">Depends</span><span class="p">()],</span>
+    <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span>
+    <span class="n">response</span><span class="p">:</span> <span class="n">Response</span><span class="p">,</span>
+<span class="p">):</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">authenticate_user</span><span class="p">(</span><span class="n">form_data</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="n">form_data</span><span class="o">.</span><span class="n">password</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">user</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Could not validate user."</span><span class="p">)</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">create_access_token</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">username</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">role</span><span class="p">,</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">20</span><span class="p">))</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">set_cookie</span><span class="p">(</span><span class="s2">"access_token"</span><span class="p">,</span> <span class="n">token</span><span class="p">,</span> <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                        <span class="n">samesite</span><span class="o">=</span><span class="s2">"lax"</span><span class="p">,</span> <span class="n">max_age</span><span class="o">=</span><span class="mi">20</span> <span class="o">*</span> <span class="mi">60</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"ok"</span><span class="p">}</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_current_user_from_cookie</span><span class="p">(</span>
+    <span class="n">access_token</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Cookie</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">):</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">access_token</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">401</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Not authenticated"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">get_current_user</span><span class="p">(</span><span class="n">access_token</span><span class="p">)</span>   <span class="c1"># same JWT check as before</span>
+</code></pre></div>
+
+<p>On the frontend, the browser sends the cookie for you. With <code>fetch</code> to another origin you must add <strong><code>credentials: "include"</code></strong>, and the server's CORS must allow credentials.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Token in <code>localStorage</code> + <code>Authorization</code> header</th>
+<th>Token in <strong>HttpOnly cookie</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stolen by an XSS script?</td>
+<td><strong>Yes</strong>, any script can read it</td>
+<td><strong>No</strong>, JavaScript can't see it</td>
+</tr>
+<tr>
+<td>CSRF risk?</td>
+<td>No: a header is never sent automatically</td>
+<td><strong>Yes</strong>: cookies are sent automatically, so you need <code>SameSite</code> (and sometimes a CSRF token)</td>
+</tr>
+<tr>
+<td>Mobile apps / other servers</td>
+<td>Easy</td>
+<td>Awkward</td>
+</tr>
+<tr>
+<td>Typical use</td>
+<td>Public APIs, mobile apps</td>
+<td>Websites with their own backend</td>
+</tr>
+</tbody>
+</table>
+<div class="box key">
+<p class="box-t">CSRF in one paragraph</p>
+<p><strong>Cross-Site Request Forgery</strong>: you're logged in to <code>bank.com</code>, then visit <code>evil.com</code>, which secretly submits a form to <code>bank.com/transfer</code>. The browser attaches your <code>bank.com</code> cookie, so the bank thinks it's you. <strong><code>SameSite=Lax</code></strong> stops the browser sending the cookie on that cross-site POST. For extra safety, apps add a <strong>CSRF token</strong>: a random value the page sends in a header (<code>X-CSRF-Token</code>) that <code>evil.com</code> can't know.</p>
+</div>
+<h2 id="headers-cookies--8-the-request-object-the-raw-request">8. The Request object: the raw request</h2>
+<p>When you need something FastAPI doesn't have a helper for, ask for the whole request:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Request</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/debug"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">debug</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"method"</span><span class="p">:</span> <span class="n">request</span><span class="o">.</span><span class="n">method</span><span class="p">,</span>
+        <span class="s2">"url"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">url</span><span class="p">),</span>
+        <span class="s2">"client_ip"</span><span class="p">:</span> <span class="n">request</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">host</span><span class="p">,</span>
+        <span class="s2">"headers"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="p">),</span>
+        <span class="s2">"cookies"</span><span class="p">:</span> <span class="n">request</span><span class="o">.</span><span class="n">cookies</span><span class="p">,</span>
+        <span class="s2">"query"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="p">),</span>
+    <span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li><code>request.headers</code> is case-insensitive: <code>request.headers.get("user-agent")</code> works.</li>
+<li><code>await request.json()</code> or <code>await request.body()</code> reads the raw body (rarely needed: Pydantic models are better).</li>
+<li>Behind a proxy (Render, Nginx), <code>request.client.host</code> is the proxy's IP. The real one is in the <code>X-Forwarded-For</code> header; run Uvicorn with <code>--proxy-headers</code> to use it.</li>
+</ul>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">How do you read a request header called <code>X-Client-Version</code> in FastAPI?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>x_client_version: str = Query()</code></button>
+<button class="opt" type="button" data-i="1"><code>x_client_version: Annotated[str | None, Header()] = None</code></button>
+<button class="opt" type="button" data-i="2"><code>request.cookies["X-Client-Version"]</code></button>
+</div><p class="exp" hidden><code>Header()</code> reads from the headers, and FastAPI turns the underscores into hyphens for you.</p></div>
+<div class="q" data-correct="1"><p class="qt">What does <code>httponly=True</code> on a cookie protect against?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Someone sniffing the network</button>
+<button class="opt" type="button" data-i="1">A malicious script reading the cookie with <code>document.cookie</code> (XSS)</button>
+<button class="opt" type="button" data-i="2">The cookie expiring too early</button>
+</div><p class="exp" hidden>HttpOnly hides the cookie from JavaScript. <code>secure=True</code> is what protects it on the network.</p></div>
+<div class="q" data-correct="1"><p class="qt">Your logout calls <code>delete_cookie("access_token")</code> but the user stays logged in. The cookie was set with <code>path="/auth"</code>. Why?</p><div class="opts">
+<button class="opt" type="button" data-i="0">delete_cookie only works in GET requests</button>
+<button class="opt" type="button" data-i="1">It must be deleted with the same path (and domain) it was set with</button>
+<button class="opt" type="button" data-i="2">HttpOnly cookies can't be deleted</button>
+</div><p class="exp" hidden>The browser identifies a cookie by name + path + domain. A different path means a different cookie.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why does storing the JWT in a cookie bring CSRF risk, when a header doesn't?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Cookies aren't encrypted</button>
+<button class="opt" type="button" data-i="1">Browsers send cookies automatically, even on requests another site triggers</button>
+<button class="opt" type="button" data-i="2">Cookies can only hold 4 KB</button>
+</div><p class="exp" hidden>A header has to be added by your JavaScript on purpose; a cookie goes along with every request to that site by itself. SameSite and CSRF tokens fix this.</p></div>
+<div class="q" data-correct="1"><p class="qt">How do you add <code>X-Total-Count: 42</code> to a normal JSON response?</p><div class="opts">
+<button class="opt" type="button" data-i="0"><code>return {"X-Total-Count": 42}</code></button>
+<button class="opt" type="button" data-i="1">Take <code>response: Response</code> as a parameter and set <code>response.headers["X-Total-Count"] = "42"</code></button>
+<button class="opt" type="button" data-i="2">Raise an HTTPException with headers</button>
+</div><p class="exp" hidden>FastAPI merges the headers you set on that Response object into the real response. Values must be strings.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Headers are the label, the body is the box. Read them with <code>Header()</code> (underscores become hyphens).</li>
+<li>Set headers with <code>response: Response</code> → <code>response.headers[...] = "text"</code>.</li>
+<li>Cookies: server sends <code>Set-Cookie</code>, browser sends <code>Cookie</code> back <strong>automatically</strong>. Read with <code>Cookie()</code>.</li>
+<li><code>set_cookie(..., httponly=True, secure=True, samesite="lax", max_age=...)</code>; delete with the same <code>path</code>/<code>domain</code>.</li>
+<li>HttpOnly cookie = safe from XSS but needs CSRF thinking. <code>localStorage</code> = no CSRF but readable by XSS.</li>
+</ul>
+</div>

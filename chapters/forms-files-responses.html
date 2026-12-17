@@ -1,0 +1,278 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>The three ways data arrives in a request body: <strong>JSON</strong>, <strong>form data</strong> and <strong>multipart</strong> (files)</li>
+<li>Receiving HTML form fields with <code>Form()</code></li>
+<li>Uploading files with <code>UploadFile</code>: reading, saving, and checking size and type</li>
+<li><code>response_model</code>: controlling exactly what goes back to the client (and never leaking a password hash)</li>
+<li>The other response classes: <code>JSONResponse</code>, <code>HTMLResponse</code>, <code>RedirectResponse</code>, <code>FileResponse</code>, <code>StreamingResponse</code></li>
+</ul>
+</div>
+<p>The course sends JSON everywhere (plus one login form). Real apps also take profile pictures, CSV imports and PDF downloads, and they carefully control what's in every response. This station covers all of that.</p>
+<h2 id="forms-files-responses--1-three-kinds-of-request-body">1. Three kinds of request body</h2>
+<table>
+<thead>
+<tr>
+<th><code>Content-Type</code></th>
+<th>Looks like</th>
+<th>FastAPI tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>application/json</code></td>
+<td><code>{"title": "Milk", "priority": 3}</code></td>
+<td>a Pydantic model</td>
+</tr>
+<tr>
+<td><code>application/x-www-form-urlencoded</code></td>
+<td><code>username=akash&amp;password=secret</code></td>
+<td><code>Form()</code></td>
+</tr>
+<tr>
+<td><code>multipart/form-data</code></td>
+<td>text fields <strong>and</strong> files, in separate parts</td>
+<td><code>Form()</code> + <code>File()</code> / <code>UploadFile</code></td>
+</tr>
+</tbody>
+</table>
+<p>You <strong>can't mix JSON and form/file in one request</strong>: the body is one format or the other. If you need a file plus structured data, send the data as form fields.</p>
+<p>Forms and files need one extra package:</p>
+<div class="hl"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>python-multipart
+</code></pre></div>
+
+<div class="box broke">
+<p class="box-t">&quot;Form data requires python-multipart to be installed&quot;</p>
+<p>FastAPI raises this at startup the moment any endpoint uses <code>Form()</code> or <code>File()</code>. The course hits it at the login endpoint (<code>OAuth2PasswordRequestForm</code> is a form). Install <code>python-multipart</code> and add it to <code>requirements.txt</code>.</p>
+</div>
+<h2 id="forms-files-responses--2-form-fields-with-form">2. Form fields with Form()</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Form</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/contact"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">contact</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Form</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">2</span><span class="p">)],</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Form</span><span class="p">()],</span>
+    <span class="n">message</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Form</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">1000</span><span class="p">)],</span>
+<span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"received_from"</span><span class="p">:</span> <span class="n">name</span><span class="p">}</span>
+</code></pre></div>
+
+<p><code>Form()</code> works like <code>Query()</code>: same validation options (<code>min_length</code>, <code>gt</code>, ...). <code>OAuth2PasswordRequestForm</code> from the course is just a ready-made class with <code>username: str = Form()</code> and <code>password: str = Form()</code> inside.</p>
+<p>Newer FastAPI versions also accept a <strong>Pydantic model as a form</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ContactForm</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/contact"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">contact</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">ContactForm</span><span class="p">,</span> <span class="n">Form</span><span class="p">()]):</span>
+    <span class="k">return</span> <span class="n">data</span>
+</code></pre></div>
+
+<h2 id="forms-files-responses--3-uploading-a-file-with-uploadfile">3. Uploading a file with UploadFile</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">File</span><span class="p">,</span> <span class="n">UploadFile</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/upload"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">upload</span><span class="p">(</span><span class="n">file</span><span class="p">:</span> <span class="n">UploadFile</span><span class="p">):</span>
+    <span class="n">contents</span> <span class="o">=</span> <span class="k">await</span> <span class="n">file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>          <span class="c1"># bytes</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"filename"</span><span class="p">:</span> <span class="n">file</span><span class="o">.</span><span class="n">filename</span><span class="p">,</span>        <span class="c1"># name on the user's computer</span>
+        <span class="s2">"content_type"</span><span class="p">:</span> <span class="n">file</span><span class="o">.</span><span class="n">content_type</span><span class="p">,</span>  <span class="c1"># e.g. "image/png"</span>
+        <span class="s2">"size"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">contents</span><span class="p">),</span>
+    <span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>UploadFile</code></strong> gives you a file object. Big uploads are kept on disk, not in memory, so it's safe for large files.</li>
+<li><code>await file.read()</code> gives the bytes; <code>await file.seek(0)</code> rewinds if you need to read again.</li>
+<li>Several files at once: <code>files: list[UploadFile]</code>.</li>
+<li>File plus fields: <code>async def upload(title: Annotated[str, Form()], file: UploadFile)</code>.</li>
+</ul>
+<p>There's also <code>file: Annotated[bytes, File()]</code>, which loads the whole file into memory as <code>bytes</code>. Fine for tiny files; prefer <code>UploadFile</code>.</p>
+<h3>Saving it safely</h3>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span><span class="o">,</span><span class="w"> </span><span class="nn">uuid</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span>
+
+<span class="n">UPLOAD_DIR</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"uploads"</span><span class="p">)</span>
+<span class="n">UPLOAD_DIR</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">ALLOWED</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"image/png"</span><span class="p">,</span> <span class="s2">"image/jpeg"</span><span class="p">,</span> <span class="s2">"image/webp"</span><span class="p">}</span>
+<span class="n">MAX_BYTES</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>   <span class="c1"># 2 MB</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/users/avatar"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">upload_avatar</span><span class="p">(</span><span class="n">file</span><span class="p">:</span> <span class="n">UploadFile</span><span class="p">,</span> <span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">file</span><span class="o">.</span><span class="n">content_type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ALLOWED</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">415</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Only PNG, JPEG or WebP"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">file</span><span class="o">.</span><span class="n">size</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">file</span><span class="o">.</span><span class="n">size</span> <span class="o">&gt;</span> <span class="n">MAX_BYTES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">413</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Max 2 MB"</span><span class="p">)</span>
+
+    <span class="n">ext</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">file</span><span class="o">.</span><span class="n">filename</span><span class="p">)</span><span class="o">.</span><span class="n">suffix</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+    <span class="n">safe_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">uuid</span><span class="o">.</span><span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span><span class="si">}{</span><span class="n">ext</span><span class="si">}</span><span class="s2">"</span>      <span class="c1"># never trust the user's filename</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">UPLOAD_DIR</span> <span class="o">/</span> <span class="n">safe_name</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">out</span><span class="p">:</span>
+        <span class="n">shutil</span><span class="o">.</span><span class="n">copyfileobj</span><span class="p">(</span><span class="n">file</span><span class="o">.</span><span class="n">file</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"url"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"/static/uploads/</span><span class="si">{</span><span class="n">safe_name</span><span class="si">}</span><span class="s2">"</span><span class="p">}</span>
+</code></pre></div>
+
+<div class="box warn">
+<p class="box-t">Three upload mistakes that become security bugs</p>
+<ol>
+<li><strong>Using <code>file.filename</code> as the save path.</strong> A name like <code>../../main.py</code> could overwrite your code. Always make your own name (a UUID).</li>
+<li><strong>Trusting <code>content_type</code>.</strong> The client sets it, so it can lie. For real safety, check the file's first bytes (for images, open it with Pillow).</li>
+<li><strong>No size limit.</strong> Someone uploads 5 GB and fills your disk. Check the size, and also limit it at the proxy (Nginx <code>client_max_body_size</code>).</li>
+</ol>
+</div>
+<div class="box tip">
+<p class="box-t">Where files go in production</p>
+<p>Servers like Render have a <strong>temporary disk</strong>: files vanish on every deploy. Real apps upload to <strong>object storage</strong> (AWS S3, Cloudflare R2, Supabase Storage) and keep only the URL in the database. With S3 you can even give the browser a <em>presigned URL</em> so the file never passes through your API.</p>
+</div>
+<h2 id="forms-files-responses--4-response-model-control-what-goes-out">4. response_model: control what goes out</h2>
+<p>This is the most important part of this station. Look at the problem:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/user"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_user</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Users</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Users</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+</code></pre></div>
+
+<p>That returns <strong>every column</strong>, including <code>hashed_password</code>. Never send a hash to a client. The fix is a separate <strong>output model</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">UserOut</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>   <span class="c1"># read from a SQLAlchemy object</span>
+
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">first_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">last_name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">role</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="c1"># no hashed_password here</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/user"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">UserOut</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_user</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Users</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Users</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">user</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'id'</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>response_model=UserOut</code></strong> makes FastAPI pass your return value through <code>UserOut</code> before sending it. Fields not in the model are <strong>dropped</strong>.</li>
+<li><strong><code>from_attributes=True</code></strong> lets Pydantic read <code>user.username</code> from a database object, not just <code>user["username"]</code> from a dict. (In old Pydantic v1 this was <code>orm_mode = True</code>.)</li>
+<li><code>/docs</code> now shows exactly what the endpoint returns.</li>
+</ul>
+<p>You can also write it as a return type: <code>async def get_user(...) -&gt; UserOut:</code>. FastAPI treats it the same way.</p>
+<div class="box key">
+<p class="box-t">The In / Out pattern</p>
+<p>Real projects keep separate models per direction:</p>
+<ul>
+<li><code>UserCreate</code>: what the client sends to sign up (has <code>password</code>)</li>
+<li><code>UserUpdate</code>: what can be changed (every field optional)</li>
+<li><code>UserOut</code>: what the client gets back (no password, no hash)</li>
+</ul>
+<p>The course's <code>CreateUserRequest</code> is the "Create" one. Adding the "Out" one is a quick, visible improvement for your portfolio version.</p>
+</div>
+<p>Useful extras:</p>
+<div class="hl"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todos"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="nb">list</span><span class="p">[</span><span class="n">TodoOut</span><span class="p">])</span>                 <span class="c1"># a list of them</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todos/</span><span class="si">{id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">TodoOut</span><span class="p">,</span> <span class="n">response_model_exclude_none</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># skip null fields</span>
+</code></pre></div>
+
+<h2 id="forms-files-responses--5-other-kinds-of-response">5. Other kinds of response</h2>
+<p>By default FastAPI turns what you return into JSON. When you need something else, return a response object:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">JSONResponse</span><span class="p">,</span> <span class="n">HTMLResponse</span><span class="p">,</span> <span class="n">PlainTextResponse</span><span class="p">,</span>
+    <span class="n">RedirectResponse</span><span class="p">,</span> <span class="n">FileResponse</span><span class="p">,</span> <span class="n">StreamingResponse</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/custom"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">202</span><span class="p">,</span> <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"queued"</span><span class="p">})</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/hello"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">HTMLResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">hello</span><span class="p">():</span>
+    <span class="k">return</span> <span class="s2">"&lt;h1&gt;Hello&lt;/h1&gt;"</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/old-books"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">old_books</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">RedirectResponse</span><span class="p">(</span><span class="n">url</span><span class="o">=</span><span class="s2">"/books"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">301</span><span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/reports/</span><span class="si">{report_id}</span><span class="s2">/pdf"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">download</span><span class="p">(</span><span class="n">report_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">FileResponse</span><span class="p">(</span><span class="sa">f</span><span class="s2">"reports/</span><span class="si">{</span><span class="n">report_id</span><span class="si">}</span><span class="s2">.pdf"</span><span class="p">,</span>
+                        <span class="n">media_type</span><span class="o">=</span><span class="s2">"application/pdf"</span><span class="p">,</span>
+                        <span class="n">filename</span><span class="o">=</span><span class="s2">"report.pdf"</span><span class="p">)</span>   <span class="c1"># makes the browser download it</span>
+</code></pre></div>
+
+<p><strong><code>StreamingResponse</code></strong> sends data piece by piece instead of all at once: big CSV exports, or AI answers word by word (how ChatGPT-style typing works):</p>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span><span class="o">,</span><span class="w"> </span><span class="nn">io</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todos/export.csv"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">export</span><span class="p">(</span><span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">rows</span><span class="p">():</span>
+        <span class="n">buf</span> <span class="o">=</span> <span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">()</span>
+        <span class="n">w</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">writer</span><span class="p">(</span><span class="n">buf</span><span class="p">)</span>
+        <span class="n">w</span><span class="o">.</span><span class="n">writerow</span><span class="p">([</span><span class="s2">"id"</span><span class="p">,</span> <span class="s2">"title"</span><span class="p">,</span> <span class="s2">"complete"</span><span class="p">])</span>
+        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">user</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])</span><span class="o">.</span><span class="n">yield_per</span><span class="p">(</span><span class="mi">500</span><span class="p">):</span>
+            <span class="n">w</span><span class="o">.</span><span class="n">writerow</span><span class="p">([</span><span class="n">t</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">complete</span><span class="p">])</span>
+            <span class="k">yield</span> <span class="n">buf</span><span class="o">.</span><span class="n">getvalue</span><span class="p">()</span>
+            <span class="n">buf</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span> <span class="n">buf</span><span class="o">.</span><span class="n">truncate</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">StreamingResponse</span><span class="p">(</span><span class="n">rows</span><span class="p">(),</span> <span class="n">media_type</span><span class="o">=</span><span class="s2">"text/csv"</span><span class="p">,</span>
+                             <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"Content-Disposition"</span><span class="p">:</span> <span class="s2">"attachment; filename=todos.csv"</span><span class="p">})</span>
+</code></pre></div>
+
+<div class="box tip">
+<p class="box-t">Streaming an LLM answer</p>
+<p>For AI apps, stream tokens with <strong>Server-Sent Events</strong>: a <code>StreamingResponse</code> with <code>media_type="text/event-stream"</code>, where each piece is written as <code>data: &lt;text&gt;\n\n</code>. The browser reads it with <code>EventSource</code> or <code>fetch</code> + a reader.</p>
+</div>
+<div class="box warn">
+<p class="box-t">Returning a Response skips response_model</p>
+<p>If you return a <code>JSONResponse</code> (or any Response) yourself, FastAPI sends it <strong>as is</strong>: no <code>response_model</code> filtering, no conversion. Only do that when you really need control over the response.</p>
+</div>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">A client must send a profile photo plus a <code>bio</code> text field in one request. What do you use?</p><div class="opts">
+<button class="opt" type="button" data-i="0">A Pydantic model with <code>photo: bytes</code></button>
+<button class="opt" type="button" data-i="1"><code>bio: Annotated[str, Form()]</code> and <code>photo: UploadFile</code></button>
+<button class="opt" type="button" data-i="2">Two separate JSON requests at the same time</button>
+</div><p class="exp" hidden>Files travel as multipart form data, so the other fields must be form fields too. JSON and files don't mix in one body.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why should you not save an upload using <code>file.filename</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Filenames are always uppercase</button>
+<button class="opt" type="button" data-i="1">The client controls it, so it could contain <code>../</code> and overwrite other files</button>
+<button class="opt" type="button" data-i="2">UploadFile has no filename</button>
+</div><p class="exp" hidden>Never trust user input as a path. Generate your own name, like a UUID plus a checked extension.</p></div>
+<div class="q" data-correct="1"><p class="qt">Your <code>/user</code> endpoint returns the SQLAlchemy <code>Users</code> object. What's the cleanest way to hide <code>hashed_password</code>?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Delete the column from the database</button>
+<button class="opt" type="button" data-i="1">Add <code>response_model=UserOut</code>, a model without that field</button>
+<button class="opt" type="button" data-i="2">Set <code>hashed_password = None</code> before returning, every time</button>
+</div><p class="exp" hidden>response_model filters the output to the fields you list, and documents it in /docs.</p></div>
+<div class="q" data-correct="1"><p class="qt">What does <code>from_attributes=True</code> do in a Pydantic model?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Makes all fields optional</button>
+<button class="opt" type="button" data-i="1">Lets the model read values from object attributes, like a SQLAlchemy row</button>
+<button class="opt" type="button" data-i="2">Converts snake_case to camelCase</button>
+</div><p class="exp" hidden>Without it, Pydantic expects a dict. It was called <code>orm_mode</code> in Pydantic v1.</p></div>
+<div class="q" data-correct="2"><p class="qt">Which response type fits "export 200,000 rows as CSV without loading them all into memory"?</p><div class="opts">
+<button class="opt" type="button" data-i="0">JSONResponse</button>
+<button class="opt" type="button" data-i="1">RedirectResponse</button>
+<button class="opt" type="button" data-i="2">StreamingResponse</button>
+</div><p class="exp" hidden>It sends the file in chunks as a generator produces them.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>JSON → Pydantic model. Form fields → <code>Form()</code>. Files → <code>UploadFile</code>. Forms and files need <code>python-multipart</code>.</li>
+<li>Uploads: check type and size, generate your own filename, store in S3-like storage in production.</li>
+<li><code>response_model=UserOut</code> (with <code>from_attributes=True</code>) decides exactly what leaves the server. Never return hashes.</li>
+<li>Use <code>RedirectResponse</code>, <code>FileResponse</code>, <code>StreamingResponse</code> when JSON isn't the right answer.</li>
+</ul>
+</div>

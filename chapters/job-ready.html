@@ -2,7 +2,7 @@
 <p class="box-t">In this chapter you&#x27;ll learn</p>
 <ul>
 <li>A one-page <strong>cheat sheet</strong> of everything in the course</li>
-<li><strong>50 interview questions</strong> with short, clear answers, from basics to auth, databases, testing and deployment</li>
+<li><strong>65 interview questions</strong> with short, clear answers, from basics to auth, databases, testing and deployment</li>
 <li>What to improve in the course's Todo app to turn it into a <strong>portfolio project</strong></li>
 </ul>
 </div>
@@ -288,6 +288,38 @@ A <code>Dockerfile</code> based on <code>python:3.x-slim</code>: copy <code>requ
 <button class="opt" type="button" data-i="2">In the JWT payload</button>
 </div><p class="exp" hidden>Never in code, Git or tokens.</p></div>
 </div>
+<h2 id="job-ready--6b-interview-questions-beyond-the-course">6b. Interview questions: beyond the course</h2>
+<p>These cover the "Beyond the course" stations.</p>
+<p><strong>51. How do you read a request header in FastAPI?</strong>
+<code>x_api_key: Annotated[str | None, Header()] = None</code>. Underscores become hyphens, so it reads <code>X-API-Key</code>.</p>
+<p><strong>52. How do you set a cookie, and which flags matter?</strong>
+<code>response.set_cookie(key, value, httponly=True, secure=True, samesite="lax", max_age=...)</code>. HttpOnly blocks JavaScript (XSS), Secure means HTTPS only, SameSite limits cross-site sending (CSRF).</p>
+<p><strong>53. JWT in localStorage or an HttpOnly cookie?</strong>
+localStorage is readable by any injected script (XSS) but has no CSRF risk. An HttpOnly cookie can't be read by scripts but is sent automatically, so it needs SameSite and possibly a CSRF token.</p>
+<p><strong>54. What is CORS and how do you fix a CORS error?</strong>
+A browser rule that blocks a page from reading responses from another origin unless the server allows it. Add <code>CORSMiddleware</code> with the exact frontend origins. It doesn't protect the API from non-browser clients.</p>
+<p><strong>55. Middleware vs dependency?</strong>
+Middleware runs for every request (logging, CORS, timing). A dependency runs only for endpoints that declare it (auth, DB session) and appears in <code>/docs</code>.</p>
+<p><strong>56. When do you use <code>async def</code> vs <code>def</code>?</strong>
+<code>async def</code> when everything slow inside is awaited with async libraries. Plain <code>def</code> for blocking libraries (sync SQLAlchemy, <code>requests</code>); FastAPI runs those in a thread pool. Blocking code inside <code>async def</code> freezes the event loop.</p>
+<p><strong>57. BackgroundTasks vs Celery?</strong>
+<code>BackgroundTasks</code> runs small jobs after the response in the same process: no retries, lost on restart. Celery/RQ with Redis runs jobs in separate workers with retries and scheduling.</p>
+<p><strong>58. What is <code>lifespan</code>?</strong>
+An async context manager passed to <code>FastAPI(lifespan=...)</code>: code before <code>yield</code> runs once at startup, code after at shutdown. It replaces the deprecated <code>on_event</code>.</p>
+<p><strong>59. How do you stop an endpoint leaking <code>hashed_password</code>?</strong>
+Return through an output model: <code>response_model=UserOut</code> with <code>from_attributes=True</code>, listing only safe fields.</p>
+<p><strong>60. How do you handle file uploads safely?</strong>
+<code>UploadFile</code> (needs <code>python-multipart</code>), check content type and size, generate your own filename instead of trusting <code>file.filename</code>, and store files in object storage like S3 in production.</p>
+<p><strong>61. How do you give all errors one JSON shape?</strong>
+<code>@app.exception_handler(...)</code> for your own exceptions, <code>RequestValidationError</code> (422s), Starlette's <code>HTTPException</code> and a catch-all <code>Exception</code> that logs the traceback but returns a generic message.</p>
+<p><strong>62. How do you manage configuration and secrets?</strong>
+<code>pydantic-settings</code> <code>BaseSettings</code> reading environment variables and a git-ignored <code>.env</code>, with required fields so the app won't start without them. Commit <code>.env.example</code>. Rotate any leaked secret.</p>
+<p><strong>63. Offset vs cursor pagination?</strong>
+Offset (<code>?page=3&amp;size=20</code>) is simple but slow on deep pages and shifts when rows are added. Cursor (<code>?after_id=1450</code>) is fast and stable, used for feeds and infinite scroll.</p>
+<p><strong>64. How would you rate limit the login endpoint?</strong>
+<code>slowapi</code> with <code>@limiter.limit("5/minute")</code> per IP, returning 429. With several workers, store counters in Redis. Edge limits (Nginx, Cloudflare) help too.</p>
+<p><strong>65. When would you use WebSockets?</strong>
+For live two-way communication: chat, notifications, live dashboards. Use <code>@app.websocket</code>; with several workers, broadcast through Redis pub/sub. For one-way server→client updates, Server-Sent Events are simpler.</p>
 <h2 id="job-ready--7-turn-the-todo-app-into-a-portfolio-project">7. Turn the Todo app into a portfolio project</h2>
 <p>The course app is a solid base. These upgrades show an interviewer you understand <em>why</em>, not just <em>how</em>:</p>
 <ol>

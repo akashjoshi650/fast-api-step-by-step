@@ -1,0 +1,243 @@
+<div class="box learn">
+<p class="box-t">In this chapter you&#x27;ll learn</p>
+<ul>
+<li>What <strong>middleware</strong> is, and how a request passes through it on the way in and out</li>
+<li>Writing your own middleware: timing every request and adding a request id</li>
+<li><strong>CORS</strong>: why your React app gets "blocked by CORS policy", and the exact fix</li>
+<li><strong>Custom exception handlers</strong>: one clean error format for the whole API</li>
+<li>Changing the shape of the 422 validation error</li>
+<li>Other built-in middleware: GZip, TrustedHost, HTTPS redirect</li>
+</ul>
+</div>
+<p>The course's apps run on one origin, so CORS never comes up. The day you connect a React frontend on <code>localhost:5173</code> to FastAPI on <code>localhost:8000</code>, it will. Middleware and error handling are also standard interview topics.</p>
+<h2 id="middleware-cors-errors--1-what-middleware-is">1. What middleware is</h2>
+<p><strong>Middleware</strong> is code that runs for <strong>every request</strong>, before it reaches your endpoint, and for every response, before it goes back to the client.</p>
+<div class="hl"><pre><span></span><code>client ──► [ middleware A ] ──► [ middleware B ] ──► your endpoint
+client ◄── [ middleware A ] ◄── [ middleware B ] ◄── response
+</code></pre></div>
+
+<div class="box analogy">
+<p class="box-t">Think of it like airport security</p>
+<p>Every passenger (request) goes through the same checks on the way in, whatever flight (endpoint) they're taking. Coming back, every passenger goes through customs (the response side). The gates don't each run their own security.</p>
+</div>
+<p>Use middleware for things that apply to <strong>all</strong> requests: logging, timing, CORS, compression, request ids. For things that apply to <strong>some</strong> endpoints (login checks, a DB session), use <strong><code>Depends</code></strong> instead.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Middleware</th>
+<th>Dependency (<code>Depends</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runs for</td>
+<td>every request, even 404s</td>
+<td>only endpoints that ask for it</td>
+</tr>
+<tr>
+<td>Can change the response</td>
+<td>yes</td>
+<td>not directly</td>
+</tr>
+<tr>
+<td>Shows up in <code>/docs</code></td>
+<td>no</td>
+<td>yes (e.g. the lock icon)</td>
+</tr>
+<tr>
+<td>Good for</td>
+<td>logging, CORS, timing, gzip</td>
+<td>auth, DB session, pagination params</td>
+</tr>
+</tbody>
+</table>
+<h2 id="middleware-cors-errors--2-writing-your-own-middleware">2. Writing your own middleware</h2>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span><span class="o">,</span><span class="w"> </span><span class="nn">uuid</span><span class="o">,</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"api"</span><span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">middleware</span><span class="p">(</span><span class="s2">"http"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">log_requests</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
+    <span class="n">request_id</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"X-Request-ID"</span><span class="p">,</span> <span class="n">uuid</span><span class="o">.</span><span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span><span class="p">[:</span><span class="mi">12</span><span class="p">])</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+
+    <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">call_next</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>          <span class="c1"># run the rest of the app</span>
+
+    <span class="n">ms</span> <span class="o">=</span> <span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">)</span> <span class="o">*</span> <span class="mi">1000</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Request-ID"</span><span class="p">]</span> <span class="o">=</span> <span class="n">request_id</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Process-Time-ms"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ms</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">"</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2"> </span><span class="si">%.1f</span><span class="s2">ms id=</span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">method</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">url</span><span class="o">.</span><span class="n">path</span><span class="p">,</span>
+                <span class="n">response</span><span class="o">.</span><span class="n">status_code</span><span class="p">,</span> <span class="n">ms</span><span class="p">,</span> <span class="n">request_id</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">response</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>@app.middleware("http")</code></strong> registers the function for every HTTP request.</li>
+<li>Code <strong>before</strong> <code>await call_next(request)</code> runs on the way <strong>in</strong>.</li>
+<li><strong><code>call_next</code></strong> passes the request on (to the next middleware or the endpoint) and gives back the response.</li>
+<li>Code <strong>after</strong> it runs on the way <strong>out</strong>: here we add headers and write one log line.</li>
+</ul>
+<p>The request id is a real-world habit: when a user reports "it failed", they (or your frontend) can give you the id, and you search the logs for it.</p>
+<div class="box key">
+<p class="box-t">Order matters</p>
+<p>Middleware added <strong>later wraps</strong> the one added earlier, so the <strong>last one added runs first</strong> on the way in. Add CORS last (or near the end) so even errors from other middleware get CORS headers.</p>
+</div>
+<h2 id="middleware-cors-errors--3-cors-the-error-every-full-stack-dev-meets">3. CORS: the error every full-stack dev meets</h2>
+<p><strong>Origin</strong> = scheme + domain + port. <code>http://localhost:5173</code> and <code>http://localhost:8000</code> are <strong>different origins</strong> (the port differs).</p>
+<p>For safety, browsers block JavaScript on one origin from reading responses from another origin, <strong>unless the server says it's allowed</strong>. That's <strong>CORS</strong> (Cross-Origin Resource Sharing). You'll see this in the browser console:</p>
+<div class="hl"><pre><span></span><code>Access to fetch at 'http://localhost:8000/todos' from origin 'http://localhost:5173'
+has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present.
+</code></pre></div>
+
+<p>The fix is on the <strong>server</strong>:</p>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.cors</span><span class="w"> </span><span class="kn">import</span> <span class="n">CORSMiddleware</span>
+
+<span class="n">origins</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"http://localhost:5173"</span><span class="p">,</span>          <span class="c1"># Vite dev server</span>
+    <span class="s2">"https://my-todo-app.vercel.app"</span><span class="p">,</span> <span class="c1"># production frontend</span>
+<span class="p">]</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span>
+    <span class="n">CORSMiddleware</span><span class="p">,</span>
+    <span class="n">allow_origins</span><span class="o">=</span><span class="n">origins</span><span class="p">,</span>
+    <span class="n">allow_credentials</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>           <span class="c1"># allow cookies / Authorization</span>
+    <span class="n">allow_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>              <span class="c1"># GET, POST, PUT, DELETE, ...</span>
+    <span class="n">allow_headers</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>              <span class="c1"># Authorization, Content-Type, ...</span>
+    <span class="n">expose_headers</span><span class="o">=</span><span class="p">[</span><span class="s2">"X-Total-Count"</span><span class="p">],</span> <span class="c1"># custom response headers JS may read</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<div class="box analogy">
+<p class="box-t">Think of it like a guest list</p>
+<p>The browser is the bouncer. Before letting a page from <code>localhost:5173</code> read your API's answer, it checks your API's guest list (<code>Access-Control-Allow-Origin</code>). If the page's origin isn't on it, the bouncer hides the answer, even though your server did send it.</p>
+</div>
+<p><strong>Preflight requests.</strong> For anything beyond a simple GET (a <code>PUT</code>, a JSON body, an <code>Authorization</code> header), the browser first sends an <strong><code>OPTIONS</code></strong> request asking "may I?". <code>CORSMiddleware</code> answers it for you. If you see an <code>OPTIONS</code> request failing with 405 in the Network tab, CORS isn't set up.</p>
+<div class="box warn">
+<p class="box-t">Common CORS mistakes</p>
+<ul>
+<li><strong><code>allow_origins=["*"]</code> with <code>allow_credentials=True</code></strong> doesn't work: browsers refuse a wildcard when cookies are involved. List the real origins.</li>
+<li><strong>A trailing slash</strong>: <code>"http://localhost:5173/"</code> won't match. No slash at the end.</li>
+<li><strong>Thinking CORS is security for your API.</strong> It only stops <em>browsers</em>. <code>curl</code>, Postman or another server can call your API anyway. You still need authentication.</li>
+<li><strong>CORS error that's really a 500.</strong> If your endpoint crashes, the error response may lack CORS headers, so the browser reports CORS. Check the server logs first.</li>
+</ul>
+</div>
+<h2 id="middleware-cors-errors--4-custom-exception-handlers">4. Custom exception handlers</h2>
+<p>Right now errors come in different shapes: <code>HTTPException</code> gives <code>{"detail": "..."}</code>, validation errors give a big list, and an unexpected crash gives plain text <code>Internal Server Error</code>. Frontends prefer <strong>one shape</strong>.</p>
+<p>First, your own exception for business rules:</p>
+<div class="hl"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">TodoNotFound</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">todo_id</span> <span class="o">=</span> <span class="n">todo_id</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">exception_handler</span><span class="p">(</span><span class="n">TodoNotFound</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">todo_not_found_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">exc</span><span class="p">:</span> <span class="n">TodoNotFound</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span>
+        <span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span>
+        <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"code"</span><span class="p">:</span> <span class="s2">"TODO_NOT_FOUND"</span><span class="p">,</span>
+                           <span class="s2">"message"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"Todo </span><span class="si">{</span><span class="n">exc</span><span class="o">.</span><span class="n">todo_id</span><span class="si">}</span><span class="s2"> not found"</span><span class="p">}},</span>
+    <span class="p">)</span>
+
+
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/todo/</span><span class="si">{todo_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_todo</span><span class="p">(</span><span class="n">todo_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">db_dependency</span><span class="p">,</span> <span class="n">user</span><span class="p">:</span> <span class="n">user_dependency</span><span class="p">):</span>
+    <span class="n">todo</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Todos</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Todos</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">todo_id</span><span class="p">,</span> <span class="n">Todos</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">==</span> <span class="n">user</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">todo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">TodoNotFound</span><span class="p">(</span><span class="n">todo_id</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">todo</span>
+</code></pre></div>
+
+<ul>
+<li><strong><code>@app.exception_handler(SomeError)</code></strong>: "whenever <code>SomeError</code> is raised anywhere, call this function to build the response".</li>
+<li>Endpoints stay clean: they <code>raise TodoNotFound(id)</code> and don't care about the JSON format.</li>
+<li>An <strong>error code</strong> (<code>TODO_NOT_FOUND</code>) lets the frontend react without parsing the message text.</li>
+</ul>
+<h3>A safety net for unexpected errors</h3>
+<div class="hl"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"api"</span><span class="p">)</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">exception_handler</span><span class="p">(</span><span class="ne">Exception</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">unhandled_error</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">exc</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">):</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">exception</span><span class="p">(</span><span class="s2">"Unhandled error on </span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">method</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">url</span><span class="o">.</span><span class="n">path</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span>
+                        <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"code"</span><span class="p">:</span> <span class="s2">"INTERNAL"</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Something went wrong"</span><span class="p">}})</span>
+</code></pre></div>
+
+<p><code>logger.exception</code> writes the full traceback to your logs, while the client gets a polite message, <strong>never the traceback</strong> (it can reveal file paths, SQL and secrets).</p>
+<h2 id="middleware-cors-errors--5-reshaping-the-422-validation-error">5. Reshaping the 422 validation error</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RequestValidationError</span>
+
+
+<span class="nd">@app</span><span class="o">.</span><span class="n">exception_handler</span><span class="p">(</span><span class="n">RequestValidationError</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">validation_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">exc</span><span class="p">:</span> <span class="n">RequestValidationError</span><span class="p">):</span>
+    <span class="n">fields</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"field"</span><span class="p">:</span> <span class="s2">"."</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">e</span><span class="p">[</span><span class="s2">"loc"</span><span class="p">][</span><span class="mi">1</span><span class="p">:]),</span> <span class="s2">"message"</span><span class="p">:</span> <span class="n">e</span><span class="p">[</span><span class="s2">"msg"</span><span class="p">]}</span>
+              <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">()]</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">422</span><span class="p">,</span>
+                        <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"code"</span><span class="p">:</span> <span class="s2">"VALIDATION_ERROR"</span><span class="p">,</span> <span class="s2">"fields"</span><span class="p">:</span> <span class="n">fields</span><span class="p">}})</span>
+</code></pre></div>
+
+<p>Now a bad todo gives:</p>
+<div class="hl"><pre><span></span><code><span class="p">{</span><span class="nt">"error"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"code"</span><span class="p">:</span><span class="w"> </span><span class="s2">"VALIDATION_ERROR"</span><span class="p">,</span>
+<span class="w">           </span><span class="nt">"fields"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"field"</span><span class="p">:</span><span class="w"> </span><span class="s2">"priority"</span><span class="p">,</span><span class="w"> </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Input should be less than 6"</span><span class="p">}]}}</span>
+</code></pre></div>
+
+<p>That's easy for a React form to show next to the right input.</p>
+<div class="box tip">
+<p class="box-t">Keep HTTPException consistent too</p>
+<p>Add a handler for <code>starlette.exceptions.HTTPException</code> (import it as <code>StarletteHTTPException</code>) to turn every <code>{"detail": ...}</code> into the same <code>{"error": {...}}</code> shape. Register it for Starlette's class, not FastAPI's, so it also catches the 404 for unknown URLs.</p>
+</div>
+<h2 id="middleware-cors-errors--6-other-built-in-middleware">6. Other built-in middleware</h2>
+<div class="hl"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.gzip</span><span class="w"> </span><span class="kn">import</span> <span class="n">GZipMiddleware</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.trustedhost</span><span class="w"> </span><span class="kn">import</span> <span class="n">TrustedHostMiddleware</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.httpsredirect</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPSRedirectMiddleware</span>
+
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">GZipMiddleware</span><span class="p">,</span> <span class="n">minimum_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>   <span class="c1"># compress big responses</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">TrustedHostMiddleware</span><span class="p">,</span> <span class="n">allowed_hosts</span><span class="o">=</span><span class="p">[</span><span class="s2">"api.example.com"</span><span class="p">,</span> <span class="s2">"*.example.com"</span><span class="p">])</span>
+<span class="c1"># app.add_middleware(HTTPSRedirectMiddleware)  # usually your host (Render, Nginx) already does this</span>
+</code></pre></div>
+
+<ul>
+<li><strong>GZip</strong> makes large JSON responses much smaller over the network.</li>
+<li><strong>TrustedHost</strong> rejects requests with a fake <code>Host</code> header.</li>
+<li><strong>HTTPSRedirect</strong> sends <code>http://</code> visitors to <code>https://</code>.</li>
+</ul>
+<div class="quiz"><p class="quiz-h">Quick quiz</p>
+<div class="q" data-correct="1"><p class="qt">A React app on <code>http://localhost:5173</code> calls your API on <code>http://localhost:8000</code> and gets a CORS error. Where is the fix?</p><div class="opts">
+<button class="opt" type="button" data-i="0">In the React code, add <code>mode: "no-cors"</code></button>
+<button class="opt" type="button" data-i="1">In FastAPI, add <code>CORSMiddleware</code> with <code>http://localhost:5173</code> in <code>allow_origins</code></button>
+<button class="opt" type="button" data-i="2">Run both on port 80</button>
+</div><p class="exp" hidden>The server decides which origins may read its responses. <code>no-cors</code> just makes the response unreadable.</p></div>
+<div class="q" data-correct="1"><p class="qt">Does CORS stop a hacker calling your API with curl?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Yes, CORS blocks all other origins</button>
+<button class="opt" type="button" data-i="1">No, CORS is enforced by browsers only; you still need authentication</button>
+<button class="opt" type="button" data-i="2">Only if allow_credentials is True</button>
+</div><p class="exp" hidden>CORS protects users' browsers, not your server.</p></div>
+<div class="q" data-correct="1"><p class="qt">In <code>@app.middleware("http")</code>, where does code go to run after the endpoint has finished?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Before <code>call_next</code></button>
+<button class="opt" type="button" data-i="1">After <code>response = await call_next(request)</code></button>
+<button class="opt" type="button" data-i="2">In a separate function</button>
+</div><p class="exp" hidden>Everything after call_next sees the finished response.</p></div>
+<div class="q" data-correct="1"><p class="qt">Which is the better tool for "only logged-in users can call these endpoints"?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Middleware</button>
+<button class="opt" type="button" data-i="1">A dependency with <code>Depends</code></button>
+<button class="opt" type="button" data-i="2">An exception handler</button>
+</div><p class="exp" hidden>Dependencies run per endpoint and show in /docs. Middleware runs for everything, including public routes.</p></div>
+<div class="q" data-correct="1"><p class="qt">Why should a 500 handler never return the traceback to the client?</p><div class="opts">
+<button class="opt" type="button" data-i="0">Tracebacks are too long for JSON</button>
+<button class="opt" type="button" data-i="1">It can leak file paths, SQL, library versions or secrets</button>
+<button class="opt" type="button" data-i="2">Browsers can't display tracebacks</button>
+</div><p class="exp" hidden>Log the traceback on the server; send a short generic message to the client.</p></div>
+</div>
+<div class="box remember">
+<p class="box-t">Remember</p>
+<ul>
+<li>Middleware wraps <strong>every</strong> request: code before <code>call_next</code> = in, after = out. Use it for logging, timing, request ids.</li>
+<li>CORS error → server fix: <code>CORSMiddleware</code> with your exact frontend origins. No <code>"*"</code> with credentials. Not a security wall.</li>
+<li><code>@app.exception_handler(MyError)</code> gives one clean error format; keep tracebacks in logs only.</li>
+<li>Override <code>RequestValidationError</code> to make 422s friendly for forms.</li>
+</ul>
+</div>

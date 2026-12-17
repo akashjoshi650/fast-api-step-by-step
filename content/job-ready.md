@@ -1,6 +1,6 @@
 ::: learn
 - A one-page **cheat sheet** of everything in the course
-- **50 interview questions** with short, clear answers, from basics to auth, databases, testing and deployment
+- **65 interview questions** with short, clear answers, from basics to auth, databases, testing and deployment
 - What to improve in the course's Todo app to turn it into a **portfolio project**
 :::
 
@@ -320,6 +320,55 @@ Test yourself:
 - In the JWT payload
 > Never in code, Git or tokens.
 :::
+
+## 6b. Interview questions: beyond the course
+
+These cover the "Beyond the course" stations.
+
+**51. How do you read a request header in FastAPI?**
+`x_api_key: Annotated[str | None, Header()] = None`. Underscores become hyphens, so it reads `X-API-Key`.
+
+**52. How do you set a cookie, and which flags matter?**
+`response.set_cookie(key, value, httponly=True, secure=True, samesite="lax", max_age=...)`. HttpOnly blocks JavaScript (XSS), Secure means HTTPS only, SameSite limits cross-site sending (CSRF).
+
+**53. JWT in localStorage or an HttpOnly cookie?**
+localStorage is readable by any injected script (XSS) but has no CSRF risk. An HttpOnly cookie can't be read by scripts but is sent automatically, so it needs SameSite and possibly a CSRF token.
+
+**54. What is CORS and how do you fix a CORS error?**
+A browser rule that blocks a page from reading responses from another origin unless the server allows it. Add `CORSMiddleware` with the exact frontend origins. It doesn't protect the API from non-browser clients.
+
+**55. Middleware vs dependency?**
+Middleware runs for every request (logging, CORS, timing). A dependency runs only for endpoints that declare it (auth, DB session) and appears in `/docs`.
+
+**56. When do you use `async def` vs `def`?**
+`async def` when everything slow inside is awaited with async libraries. Plain `def` for blocking libraries (sync SQLAlchemy, `requests`); FastAPI runs those in a thread pool. Blocking code inside `async def` freezes the event loop.
+
+**57. BackgroundTasks vs Celery?**
+`BackgroundTasks` runs small jobs after the response in the same process: no retries, lost on restart. Celery/RQ with Redis runs jobs in separate workers with retries and scheduling.
+
+**58. What is `lifespan`?**
+An async context manager passed to `FastAPI(lifespan=...)`: code before `yield` runs once at startup, code after at shutdown. It replaces the deprecated `on_event`.
+
+**59. How do you stop an endpoint leaking `hashed_password`?**
+Return through an output model: `response_model=UserOut` with `from_attributes=True`, listing only safe fields.
+
+**60. How do you handle file uploads safely?**
+`UploadFile` (needs `python-multipart`), check content type and size, generate your own filename instead of trusting `file.filename`, and store files in object storage like S3 in production.
+
+**61. How do you give all errors one JSON shape?**
+`@app.exception_handler(...)` for your own exceptions, `RequestValidationError` (422s), Starlette's `HTTPException` and a catch-all `Exception` that logs the traceback but returns a generic message.
+
+**62. How do you manage configuration and secrets?**
+`pydantic-settings` `BaseSettings` reading environment variables and a git-ignored `.env`, with required fields so the app won't start without them. Commit `.env.example`. Rotate any leaked secret.
+
+**63. Offset vs cursor pagination?**
+Offset (`?page=3&size=20`) is simple but slow on deep pages and shifts when rows are added. Cursor (`?after_id=1450`) is fast and stable, used for feeds and infinite scroll.
+
+**64. How would you rate limit the login endpoint?**
+`slowapi` with `@limiter.limit("5/minute")` per IP, returning 429. With several workers, store counters in Redis. Edge limits (Nginx, Cloudflare) help too.
+
+**65. When would you use WebSockets?**
+For live two-way communication: chat, notifications, live dashboards. Use `@app.websocket`; with several workers, broadcast through Redis pub/sub. For one-way server→client updates, Server-Sent Events are simpler.
 
 ## 7. Turn the Todo app into a portfolio project
 

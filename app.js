@@ -1,5 +1,5 @@
 {
-const LINE_HEX = { red: "#e6261f", blue: "#0a5cff", amber: "#ffb400", green: "#00a05a", purple: "#7a3cff" };
+const LINE_HEX = { red: "#e6261f", blue: "#0a5cff", amber: "#ffb400", green: "#00a05a", purple: "#7a3cff", teal: "#0a8f8a" };
 const app = document.getElementById("app");
 const qInput = document.getElementById("q");
 const resultsEl = document.getElementById("results");
